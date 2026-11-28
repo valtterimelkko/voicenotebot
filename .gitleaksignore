@@ -1,0 +1,6 @@
+# gitleaks: triaged harmless findings (secaudit remediation W0, 2026-11-28).
+# Each was checked against the host's live secret stores: none is a live credential
+# (test fixtures, masking tests, public OAuth client ids, expired or revoked tokens).
+# Format: <commit>:<file>:<rule>:<line> for history, <file>:<rule>:<line> for the current tree.
+40199be799fc32ada0231c00afa6476c506fe383:tests/conftest.py:generic-api-key:33
+tests/conftest.py:generic-api-key:33
