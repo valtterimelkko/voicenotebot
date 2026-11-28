@@ -595,3 +595,77 @@ class TestRunAsync:
             return 42
 
         assert worker_tasks._run_async(coro()) == 42
+
+
+# =============================================================================
+# Log Redaction Tests (audit finding 9)
+# =============================================================================
+
+def _logged_values(mock_logger) -> list[str]:
+    """Every positional argument and keyword value passed to any log level."""
+    values: list[str] = []
+    for method in ("debug", "info", "warning", "error", "exception"):
+        for call in getattr(mock_logger, method).call_args_list:
+            values.extend(repr(arg) for arg in call.args)
+            values.extend(repr(value) for value in call.kwargs.values())
+            values.extend(call.kwargs.keys())
+    return values
+
+
+@pytest.mark.asyncio
+class TestTranscriptContentNotLogged:
+    """A voice note can hold credentials and personal data: logs carry only lengths, statuses and ids."""
+
+    async def test_success_path_logs_no_transcript_content(
+        self,
+        whisper_ok: respx.MockRouter,
+        telegram_client_cls: MagicMock,
+        cleanup_client_cls: MagicMock,
+        lock_redis: fakeredis.FakeRedis,
+    ):
+        with patch.object(worker_tasks, "logger") as mock_logger:
+            with patch.object(worker_tasks, "redis_client", lock_redis):
+                result = worker_tasks.process_voice_note(
+                    file_id="voice_file_123", chat_id=12345, message_id=42,
+                )
+
+        assert result["success"] is True
+        logged = " ".join(_logged_values(mock_logger))
+        assert RAW_TRANSCRIPT not in logged
+        assert CLEANED_TRANSCRIPT not in logged
+        assert "transcript_preview" not in logged
+        assert "cleaned_preview" not in logged
+        assert "raw_preview" not in logged
+        assert "cleanup_preview" not in logged
+        assert "transcript_hash" not in logged
+        assert "cleaned_hash" not in logged
+
+    async def test_success_path_still_logs_lengths_and_provider(
+        self,
+        whisper_ok: respx.MockRouter,
+        telegram_client_cls: MagicMock,
+        cleanup_client_cls: MagicMock,
+        lock_redis: fakeredis.FakeRedis,
+    ):
+        with patch.object(worker_tasks, "logger") as mock_logger:
+            with patch.object(worker_tasks, "redis_client", lock_redis):
+                worker_tasks.process_voice_note(
+                    file_id="voice_file_123", chat_id=12345, message_id=42,
+                )
+
+        logged_kwargs = [call.kwargs for call in mock_logger.info.call_args_list]
+        # Diagnosis survives without content: the provider and both lengths are still logged.
+        assert any(
+            kwargs.get("provider") == "whisper"
+            and kwargs.get("transcript_length") == len(RAW_TRANSCRIPT)
+            for kwargs in logged_kwargs
+        )
+        assert any(
+            kwargs.get("cleaned_length") == len(CLEANED_TRANSCRIPT)
+            for kwargs in logged_kwargs
+        )
+        # The completion line is still identifiable without the text.
+        assert any(
+            "complete" in str(call.args).lower() and len(call.args) >= 1
+            for call in mock_logger.info.call_args_list
+        )
