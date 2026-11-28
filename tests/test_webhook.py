@@ -231,6 +231,146 @@ class TestWebhookHandler:
 
 
 # =============================================================================
+# Webhook Authentication And Abuse Limits (audit finding 2)
+# =============================================================================
+
+@pytest.mark.asyncio
+class TestWebhookAuthentication:
+    """A forged update must never reach the queue: Telegram's secret token plus a sender allow-list."""
+
+    async def test_missing_secret_token_is_rejected(
+        self,
+        async_webhook_client_unauthenticated: AsyncClient,
+        telegram_voice_update: dict,
+    ):
+        with patch("webhook.main.enqueue_transcription_job") as mock_enqueue:
+            response = await async_webhook_client_unauthenticated.post(
+                "/webhook", json=telegram_voice_update
+            )
+
+        assert response.status_code == HTTPStatus.UNAUTHORIZED
+        assert response.json()["ok"] is False
+        mock_enqueue.assert_not_called()
+
+    async def test_wrong_secret_token_is_rejected(
+        self,
+        async_webhook_client_unauthenticated: AsyncClient,
+        telegram_voice_update: dict,
+    ):
+        with patch("webhook.main.enqueue_transcription_job") as mock_enqueue:
+            response = await async_webhook_client_unauthenticated.post(
+                "/webhook",
+                json=telegram_voice_update,
+                headers={"X-Telegram-Bot-Api-Secret-Token": "wrong-secret"},
+            )
+
+        assert response.status_code == HTTPStatus.FORBIDDEN
+        assert response.json()["ok"] is False
+        mock_enqueue.assert_not_called()
+
+    async def test_valid_secret_token_reaches_the_queue(
+        self,
+        async_webhook_client: AsyncClient,
+        telegram_voice_update: dict,
+    ):
+        with patch("webhook.main.enqueue_transcription_job", return_value="job_1") as mock_enqueue:
+            response = await async_webhook_client.post("/webhook", json=telegram_voice_update)
+
+        assert response.status_code == HTTPStatus.OK
+        assert response.json()["job_id"] == "job_1"
+        mock_enqueue.assert_called_once_with(
+            file_id="voice_file_123", chat_id=12345, message_id=42,
+        )
+
+    async def test_sender_outside_the_allow_list_is_rejected(
+        self,
+        async_webhook_client: AsyncClient,
+        telegram_voice_update: dict,
+    ):
+        update = json.loads(json.dumps(telegram_voice_update))
+        update["message"]["chat"]["id"] = 99999
+        update["message"]["from"]["id"] = 99999
+
+        with patch("webhook.main.enqueue_transcription_job") as mock_enqueue:
+            response = await async_webhook_client.post("/webhook", json=update)
+
+        assert response.status_code == HTTPStatus.FORBIDDEN
+        assert response.json()["ok"] is False
+        mock_enqueue.assert_not_called()
+
+    async def test_oversized_body_is_rejected(
+        self,
+        async_webhook_client: AsyncClient,
+    ):
+        from webhook.main import MAX_WEBHOOK_BODY_BYTES
+
+        oversized = b"x" * (MAX_WEBHOOK_BODY_BYTES + 1)
+        with patch("webhook.main.enqueue_transcription_job") as mock_enqueue:
+            response = await async_webhook_client.post(
+                "/webhook", content=oversized, headers={"Content-Type": "application/json"}
+            )
+
+        assert response.status_code == HTTPStatus.REQUEST_ENTITY_TOO_LARGE
+        assert response.json()["ok"] is False
+        mock_enqueue.assert_not_called()
+
+    async def test_repeated_posts_are_rate_limited(
+        self,
+        async_webhook_client: AsyncClient,
+        telegram_voice_update: dict,
+    ):
+        from webhook.main import WEBHOOK_RATE_LIMIT_PER_MINUTE
+
+        statuses = []
+        with patch("webhook.main.enqueue_transcription_job", return_value="job_1"):
+            for _ in range(WEBHOOK_RATE_LIMIT_PER_MINUTE + 1):
+                response = await async_webhook_client.post("/webhook", json=telegram_voice_update)
+                statuses.append(response.status_code)
+
+        assert statuses[:-1] == [HTTPStatus.OK] * WEBHOOK_RATE_LIMIT_PER_MINUTE
+        assert statuses[-1] == HTTPStatus.TOO_MANY_REQUESTS
+        assert response.json()["ok"] is False
+
+class TestWebhookAuthHelpers:
+    """The allow-list helper refuses everybody when it is not configured (fail closed)."""
+
+    def test_sender_allow_list_fails_closed_when_unconfigured(self, monkeypatch):
+        import webhook.main as webhook_main
+
+        monkeypatch.setattr(webhook_main, "ALLOWED_CHAT_IDS", set())
+        monkeypatch.setattr(webhook_main, "ALLOWED_USER_IDS", set())
+
+        assert webhook_main.sender_allowed(chat_id=12345, user_id=12345) is False
+
+    def test_sender_allow_list_accepts_a_configured_chat(self, monkeypatch):
+        import webhook.main as webhook_main
+
+        monkeypatch.setattr(webhook_main, "ALLOWED_CHAT_IDS", {12345})
+        monkeypatch.setattr(webhook_main, "ALLOWED_USER_IDS", set())
+
+        assert webhook_main.sender_allowed(chat_id=12345, user_id=None) is True
+        assert webhook_main.sender_allowed(chat_id=99999, user_id=None) is False
+
+    def test_secret_token_compares_in_constant_time_and_fails_closed(self, monkeypatch):
+        import webhook.main as webhook_main
+
+        monkeypatch.setattr(webhook_main, "WEBHOOK_SECRET", "test_webhook_secret")
+
+        assert webhook_main.secret_token_matches("test_webhook_secret") is True
+        assert webhook_main.secret_token_matches("wrong") is False
+        assert webhook_main.secret_token_matches(None) is False
+
+        monkeypatch.setattr(webhook_main, "WEBHOOK_SECRET", "")
+        assert webhook_main.secret_token_matches("") is False
+        assert webhook_main.secret_token_matches("anything") is False
+
+    def test_extract_voice_data_includes_the_sender_user_id(self, telegram_voice_update: dict):
+        from webhook.main import extract_voice_data
+
+        assert extract_voice_data(telegram_voice_update)["user_id"] == 12345
+
+
+# =============================================================================
 # Voice Message Detection Tests
 # =============================================================================
 

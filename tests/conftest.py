@@ -34,6 +34,12 @@ os.environ.setdefault("OPENAI_API_KEY", "test_openai_key_12345")
 os.environ.setdefault("REDIS_URL", "redis://localhost:6379/15")  # Use DB 15 for tests
 os.environ.setdefault("WHISPER_URL", "http://localhost:9000/asr")
 os.environ.setdefault("WEBHOOK_SECRET", "test_webhook_secret")
+# The webhook only accepts the owner's chat/user ids (audit finding 2): a fixture id, never a real Telegram id.
+os.environ.setdefault("ALLOWED_TELEGRAM_CHAT_IDS", "12345")
+os.environ.setdefault("ALLOWED_TELEGRAM_USER_IDS", "12345")
+# Small per-IP budget so a rate-limit test is quick; the global budget stays out of the way unless tested.
+os.environ.setdefault("WEBHOOK_RATE_LIMIT_PER_MINUTE", "20")
+os.environ.setdefault("WEBHOOK_RATE_LIMIT_GLOBAL_PER_MINUTE", "1000")
 os.environ.setdefault("MAX_FILE_SIZE_MB", "20")
 os.environ.setdefault("MAX_RETRIES", "3")
 os.environ.setdefault("LOG_LEVEL", "DEBUG")
@@ -409,13 +415,33 @@ def webhook_app(mock_redis_client: Mock) -> Generator:
             mock_redis_class.from_url.return_value = mock_redis_client
             
             # Import after patching
-            from webhook.main import app
+            from webhook.main import app, reset_rate_limits
+
+            # Each test gets a fresh rate-limit budget; the limiter itself is exercised by its own test.
+            reset_rate_limits()
             yield app
 
 
 @pytest_asyncio.fixture(scope="function")
 async def async_webhook_client(webhook_app) -> AsyncGenerator:
-    """Create async test client for webhook tests."""
+    """Create async test client for webhook tests, carrying the valid Telegram secret token.
+
+    The webhook requires the `X-Telegram-Bot-Api-Secret-Token` header (audit finding 2); tests that exercise a
+    missing or wrong token use `async_webhook_client_unauthenticated` or an explicit header.
+    """
+    from httpx import ASGITransport, AsyncClient
+
+    async with AsyncClient(
+        transport=ASGITransport(app=webhook_app),
+        base_url="http://test",
+        headers={"X-Telegram-Bot-Api-Secret-Token": os.environ["WEBHOOK_SECRET"]},
+    ) as client:
+        yield client
+
+
+@pytest_asyncio.fixture(scope="function")
+async def async_webhook_client_unauthenticated(webhook_app) -> AsyncGenerator:
+    """Create async test client that sends no Telegram secret token."""
     from httpx import ASGITransport, AsyncClient
 
     async with AsyncClient(
