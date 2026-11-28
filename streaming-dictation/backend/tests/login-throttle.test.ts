@@ -68,6 +68,59 @@ describe('POST /auth/login throttling', () => {
   });
 });
 
+describe('concurrent login attempts', () => {
+  it('reserves an attempt before the password comparison is awaited', () => {
+    let now = 0;
+    const throttle = new LoginThrottle({ maxAttempts: 3, windowMs: WINDOW_MS, globalMaxAttempts: 100, now: () => now });
+
+    // The route reserves synchronously, before `await verifyPassword`, so a burst cannot slip past the gate.
+    const reservations = [
+      throttle.reserve('203.0.113.7'),
+      throttle.reserve('203.0.113.7'),
+      throttle.reserve('203.0.113.7'),
+      throttle.reserve('203.0.113.7'),
+    ];
+
+    expect(reservations.slice(0, 3).every((id) => id !== null)).toBe(true);
+    expect(reservations[3]).toBeNull();
+    // Another address is still allowed: the global budget is what caps a spray from many addresses.
+    expect(throttle.reserve('198.51.100.4')).not.toBeNull();
+  });
+
+  it('a parallel burst of wrong passwords cannot exceed the per-address budget', async () => {
+    // A deliberately slow hash so every request reaches its password comparison before any finishes, which is
+    // exactly the race this guards: N parallel guesses must not all get a bcrypt comparison in one window.
+    config.passwordHash = bcrypt.hashSync('testpassword', 10);
+    const throttle = new LoginThrottle({ maxAttempts: 3, windowMs: WINDOW_MS, globalMaxAttempts: 100 });
+    const app = createTestApp();
+    app.use('/auth', authRouter(createTestDb(), throttle));
+
+    const responses = await Promise.all(
+      Array.from({ length: 12 }, () =>
+        request(app).post('/auth/login').send({ password: 'wrongpassword' })
+      )
+    );
+    const statuses = responses.map((res) => res.status);
+
+    expect(statuses.filter((status) => status === 401)).toHaveLength(3);
+    expect(statuses.filter((status) => status === 429)).toHaveLength(9);
+  });
+
+  it('a successful login releases its reservation', async () => {
+    let now = 0;
+    const throttle = new LoginThrottle({ maxAttempts: 2, windowMs: WINDOW_MS, globalMaxAttempts: 100, now: () => now });
+    const app = createTestApp();
+    app.use('/auth', authRouter(createTestDb(), throttle));
+
+    const first = await request(app).post('/auth/login').send({ password: 'testpassword' });
+    const second = await request(app).post('/auth/login').send({ password: 'testpassword' });
+
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(200);
+    expect(throttle.isBlocked('::ffff:127.0.0.1')).toBe(false);
+  });
+});
+
 describe('LoginThrottle', () => {
   it('blocks one address without blocking another below the global budget', () => {
     let now = 0;
