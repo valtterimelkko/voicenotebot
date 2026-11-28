@@ -24,16 +24,20 @@ That means one service on port `3100` is the operational centre of the app.
 ```bash
 cd /root/voicenotebot/streaming-dictation/backend
 npm install
-cp .env.example .env
+
+# Secrets live outside the repository tree, owner-only, so no git operation can publish them.
+install -d -m 0700 /root/.config/voicenotebot
+install -m 0600 .env.example /root/.config/voicenotebot/streaming-dictation.env
 ```
 
-Generate a password hash:
+The service reads `/root/.config/voicenotebot/streaming-dictation.env` (`EnvironmentFile=` in the unit); the
+repository keeps only `.env.example`. Generate a password hash:
 
 ```bash
 node -e "const bcrypt = require('bcrypt'); bcrypt.hash('your-password', 10).then(h => console.log(h))"
 ```
 
-Put the output into `.env` as `PASSWORD_HASH=...`.
+Put the output into `/root/.config/voicenotebot/streaming-dictation.env` as `PASSWORD_HASH=...`.
 
 Then build the backend:
 
@@ -67,7 +71,7 @@ bash /root/voicenotebot/streaming-dictation/scripts/deploy.sh
 ```
 
 What it does:
-1. checks that backend `.env` exists
+1. checks that the environment file `/root/.config/voicenotebot/streaming-dictation.env` exists
 2. installs backend dependencies
 3. builds backend TypeScript
 4. installs frontend dependencies
@@ -125,19 +129,24 @@ Important points:
 
 ## Environment Variables
 
-All variables are read from `/root/voicenotebot/streaming-dictation/backend/.env`.
+All variables are read from `/root/.config/voicenotebot/streaming-dictation.env` (owner-only, outside the
+repository tree, so a stray `git add` cannot publish the secrets). Copy `streaming-dictation/backend/.env.example`
+there and fill it in; the repository keeps only the example.
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
 | `PORT` | No | `3100` | Server listen port |
 | `NODE_ENV` | No | `development` | Set to `production` for secure cookies |
-| `SESSION_SECRET` | Yes | `dev-secret-change-in-prod` | Session signing secret |
+| `SESSION_SECRET` | **Yes in production** | development placeholder | Session signing secret. Production **refuses to start** unless it is set, at least 32 characters and not the placeholder; a missing secret would let anyone forge a session cookie |
 | `PASSWORD_HASH` | Yes | (empty) | bcrypt hash for login |
 | `OPENAI_API_KEY` | Yes | (empty) | OpenAI API key (STT and cleanup) |
 | `DEFAULT_CLEANUP_MODEL` | No | `google/gemma-4-26b-a4b-it` | informational; the cleanup service pins its model in code and `/api/settings` reports the truth |
 | `XAI_API_KEY` | **Yes (for STT)** | — | xAI key; primary transcription via `https://api.x.ai/v1/stt` (falls back to local ASR, then OpenAI) |
 | `OPENROUTER_API_KEY` | **Yes (for cleanup)** | — | OpenRouter key; cleanup runs on `google/gemma-4-26b-a4b-it` |
 | `RETENTION_DAYS` | No | `14` | Auto-delete transcripts after N days |
+| `LOGIN_MAX_ATTEMPTS` | No | `5` | Failed logins allowed from one address within the window |
+| `LOGIN_GLOBAL_MAX_ATTEMPTS` | No | `50` | Failed logins allowed across all addresses within the window (so rotating addresses does not help) |
+| `LOGIN_WINDOW_MS` | No | `900000` | Login throttle window (15 minutes) |
 | `DATABASE_PATH` | No | `data/transcripts.db` | SQLite file path |
 | `FAILED_AUDIO_DIR` | No | `data/failed-audio` | where failed dictations keep their audio for 24 h (see Retention); empty turns it off |
 | `FFMPEG_PATH` | No | `/usr/bin/ffmpeg` | ffmpeg used only to re-decode a recording the upstream transcribed in part (see Transcription Coverage); the absolute path is the default so the unit's `PATH` does not matter |
@@ -190,7 +199,12 @@ dictations are saved in this history like any other. Details: `/root/command-cen
 ## Retention Behaviour
 
 - Retention applies to saved transcript history.
-- Expired transcripts are deleted automatically on an interval.
+- Expired transcripts are deleted automatically: the sweep runs **hourly, and once at boot** (11 Nov 2026: the
+  interval was weekly and there was no boot sweep, so a 14-day history could persist for about three weeks).
+- `expires_at` is fixed when a transcript is saved, so changing the retention period affects newly saved
+  transcripts; it does not rewrite the expiry of rows already stored.
+- The default for a new install is **14 days** (`RETENTION_DAYS`, the `user_settings` row and the settings API
+  agree).
 - The retention period can be changed via env or settings API.
 - In-progress recordings are **not** protected by the database; they live in memory until finish.
 - **Failed dictations keep their audio for 24 hours** (owner, 30 Oct 2026), for every caller (this PWA, the
@@ -318,8 +332,7 @@ streaming-dictation/
 │   ├── src/
 │   ├── tests/
 │   ├── data/
-│   ├── .env
-│   ├── .env.example
+│   ├── .env.example          # template; the live file is /root/.config/voicenotebot/streaming-dictation.env
 │   └── package.json
 ├── frontend/
 │   ├── src/

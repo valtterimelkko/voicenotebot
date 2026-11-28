@@ -22,7 +22,10 @@ services:
     ports:
       - "127.0.0.1:9999:8000"  # 🔒 LOCALHOST ONLY - prevents scanner noise
     env_file:
-      - .env
+      # Secrets live outside the repository tree (audit finding 11), owner-only:
+      #   install -d -m 0700 /root/.config/voicenotebot
+      #   install -m 0600 .env.example /root/.config/voicenotebot/legacy.env
+      - /root/.config/voicenotebot/legacy.env
     environment:
       - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
       - WHISPER_URL=${WHISPER_URL:-http://whisper:9000/asr}
@@ -51,7 +54,10 @@ services:
       context: .
       dockerfile: worker/Dockerfile
     env_file:
-      - .env
+      # Secrets live outside the repository tree (audit finding 11), owner-only:
+      #   install -d -m 0700 /root/.config/voicenotebot
+      #   install -m 0600 .env.example /root/.config/voicenotebot/legacy.env
+      - /root/.config/voicenotebot/legacy.env
     environment:
       - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
       - WHISPER_URL=${WHISPER_URL:-http://whisper:9000/asr}

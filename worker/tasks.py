@@ -307,13 +307,13 @@ def process_voice_note(file_id: str, chat_id: int, message_id: int | None = None
             _run_async(telegram_client.send_message(chat_id=chat_id, text=ERROR_WHISPER_FAILED))
             return {"success": False, "error": "transcription_empty"}
 
-        # 🔍 CRITICAL DEBUG: Log full transcription output to diagnose gibberish issues
+        # Diagnosis without content (audit finding 9, 2026-11-27): a voice note can hold credentials,
+        # personal data and private instructions, and container logs outlive and out-spread the chat.
+        # Log the provider, the length and the correlation ids only; never the transcript text.
         logger.info(
-            "Transcription complete - RAW OUTPUT",
+            "Transcription complete",
             provider=transcription_source,
             transcript_length=len(transcript),
-            transcript_preview=transcript[:500] if len(transcript) > 500 else transcript,
-            transcript_hash=hash(transcript) & 0xFFFFFFFF,
         )
         
         # Step 5: Clean up with OpenAI gpt-5-nano
@@ -332,12 +332,10 @@ def process_voice_note(file_id: str, chat_id: int, message_id: int | None = None
             logger.warning("OpenAI cleanup returned empty, using raw transcript")
             cleaned_text = transcript
 
-        # 🔍 Log OpenAI cleanup output for comparison with Whisper
+        # Diagnosis without content, as above: length and whether cleanup changed anything.
         logger.info(
-            "OpenAI cleanup complete - RAW OUTPUT",
+            "OpenAI cleanup complete",
             cleaned_length=len(cleaned_text),
-            cleaned_preview=cleaned_text[:500] if len(cleaned_text) > 500 else cleaned_text,
-            cleaned_hash=hash(cleaned_text) & 0xFFFFFFFF,
             was_modified=cleaned_text.strip() != transcript.strip(),
         )
         
@@ -350,8 +348,9 @@ def process_voice_note(file_id: str, chat_id: int, message_id: int | None = None
             provider=transcription_source,
             transcript_length=len(transcript),
             cleaned_length=len(cleaned_text),
-            raw_preview=transcript[:200] if len(transcript) > 200 else transcript,
-            cleanup_preview=cleaned_text[:200] if len(cleaned_text) > 200 else cleaned_text,
+            file_id=file_id,
+            chat_id=chat_id,
+            message_id=message_id,
         )
 
         return {
@@ -463,11 +462,12 @@ def _transcribe_with_whisper(audio_file_path: str) -> str | None:
             )
             
             elapsed = time.time() - start_time
+            # Whisper answers with the transcript itself, so its body is content: log its length only.
             logger.debug(
                 "Whisper response received",
                 status_code=response.status_code,
                 content_type=response.headers.get('content-type'),
-                response_preview=response.text[:200] if response.text else "(empty)",
+                content_length=len(response.text),
                 elapsed_seconds=round(elapsed, 2),
             )
             
@@ -486,25 +486,24 @@ def _transcribe_with_whisper(audio_file_path: str) -> str | None:
         logger.error(
             "Whisper HTTP error",
             status_code=e.response.status_code,
-            response=e.response.text[:500],
+            response_length=len(e.response.text),
         )
         raise Exception(f"Whisper transcription failed: HTTP {e.response.status_code}")
     except httpx.TimeoutException:
         logger.error("Whisper request timed out")
         raise Exception("Whisper transcription timed out")
     except Exception as e:
-        # Capture response text for debugging
-        response_text = ""
+        response_length = ""
         if response is not None:
             try:
-                response_text = response.text[:500]
-            except:
+                response_length = len(response.text)
+            except Exception:
                 pass
         logger.error(
             "Whisper transcription error",
             error=str(e),
             error_type=type(e).__name__,
-            response_preview=response_text or "(no response)",
+            response_length=response_length or "(no response)",
             audio_file=audio_file_path,
             file_size=os.path.getsize(audio_file_path) if os.path.exists(audio_file_path) else 0,
         )

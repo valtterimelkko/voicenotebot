@@ -48,7 +48,8 @@ Or with the globally-installed Node.js:
 node -e "import('bcrypt').then(b => b.hash('your-password', 10).then(h => console.log(h)))"
 ```
 
-Copy the output (starts with `$2b$...`) into your `.env` file:
+Copy the output (starts with `$2b$...`) into the service environment file
+`/root/.config/voicenotebot/streaming-dictation.env` (outside the repository tree):
 
 ```
 PASSWORD_HASH=$2b$10$abcdef...

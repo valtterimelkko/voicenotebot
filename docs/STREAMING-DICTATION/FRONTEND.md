@@ -58,11 +58,13 @@ npm run preview
 2. Frontend requests microphone access with `getUserMedia`.
 3. Frontend creates a recording on the backend with `POST /api/recordings/start`.
 4. `MediaRecorder` emits chunks at intervals.
-5. Each chunk is sent to `POST /api/recordings/:id/stream`.
+5. Each chunk is sent to `POST /api/recordings/:id/stream`, retried up to three times on a transient failure.
 6. User stops recording.
 7. Frontend waits for in-flight uploads to drain.
-8. Frontend calls `POST /api/recordings/:id/finish`.
-9. Returned transcript is shown immediately and later appears in history/search.
+8. If any chunk is still missing, the page does **not** finish: it says how many parts did not arrive and offers
+   **Finish anyway (partial)**, which the owner must press explicitly (the transcript then lacks that audio).
+9. Frontend calls `POST /api/recordings/:id/finish`.
+10. Returned transcript is shown immediately and later appears in history/search.
 
 ## Freshness / Polling Behaviour
 

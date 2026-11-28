@@ -8,7 +8,7 @@
 
 ```bash
 grep -E '(PASSWORD_HASH|OPENAI_API_KEY|SESSION_SECRET)' \
-  /root/voicenotebot/streaming-dictation/backend/.env
+  /root/.config/voicenotebot/streaming-dictation.env
 ```
 
 `PASSWORD_HASH` must be a bcrypt hash, not a plaintext password.
@@ -237,7 +237,7 @@ This is expected with the current design. Active recordings are stored in memory
 
 ```bash
 journalctl -u streaming-dictation -n 50 --no-pager
-ls -la /root/voicenotebot/streaming-dictation/backend/.env
+ls -la /root/.config/voicenotebot/streaming-dictation.env
 ls -la /root/voicenotebot/streaming-dictation/backend/dist/index.js
 node --version
 ```

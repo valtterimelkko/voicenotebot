@@ -138,7 +138,9 @@ class TestEndToEndFlow:
                         "update_id": 1000 + i,
                         "message": {
                             "message_id": 100 + i,
-                            "chat": {"id": 12345 + i, "type": "private"},
+                            "from": {"id": 12345, "is_bot": False},
+                            # The webhook only accepts allow-listed senders (audit finding 2): one owner chat.
+                            "chat": {"id": 12345, "type": "private"},
                             "voice": {
                                 "file_id": f"voice_file_{i}",
                                 "duration": 5,
@@ -593,6 +595,7 @@ class TestPerformance:
                         "update_id": 1000 + i,
                         "message": {
                             "message_id": 100 + i,
+                            "from": {"id": 12345, "is_bot": False},
                             "chat": {"id": 12345, "type": "private"},
                             "voice": {
                                 "file_id": f"voice_{i}",

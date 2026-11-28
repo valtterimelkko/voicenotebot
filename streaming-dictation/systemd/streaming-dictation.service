@@ -7,13 +7,17 @@ Type=simple
 User=root
 WorkingDirectory=/root/voicenotebot/streaming-dictation/backend
 ExecStart=/usr/bin/node dist/index.js
+# Transcripts are private: files the service creates (SQLite database, WAL, SHM, kept failed audio) are owner-only.
+UMask=0077
 # Always revive: a stray signal or crash must not leave the service down.
 Restart=always
 RestartSec=5
 # Guard against tight crash loops.
 StartLimitIntervalSec=60
 StartLimitBurst=5
-EnvironmentFile=/root/voicenotebot/streaming-dictation/backend/.env
+# Secrets live outside the repository tree (audit finding 11): one careless `git add -f`, archive or backup of an
+# in-repo .env would publish them. The file is owner-only (0600) in a root-only directory.
+EnvironmentFile=/root/.config/voicenotebot/streaming-dictation.env
 
 [Install]
 WantedBy=multi-user.target

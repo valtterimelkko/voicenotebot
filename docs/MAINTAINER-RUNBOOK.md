@@ -63,21 +63,25 @@ curl http://localhost:3100/health
 > at the next reboot; with the containers removed, nothing recreates them. Streaming Dictation is **not** affected: it
 > is a separate systemd service and uses none of these containers.
 >
-> What was kept: the code, `.env`, the `docker-compose.yml` and the Redis data volume (`voicenotebot_redis_data`). The
+> What was kept: the code, the environment file, the `docker-compose.yml` and the Redis data volume (`voicenotebot_redis_data`). The
 > Caddy route `/voicenotebot*` on the API host (which skipped Authelia) was removed later the same day (caddy-edge
 > `eb87e7b`). Turning the bot back on also means restoring that route from caddy-edge history, with the owner's OK.
 >
-> **To turn it back on** (only with the owner's say-so): create a new bot with BotFather and put its token in `.env`
-> (the old bot no longer exists), then run the commands below, set the Telegram webhook to the API host's
-> `/voicenotebot/webhook` path, and add a Telegram secret-token check and a sender allow-list to `webhook/main.py`
-> first. Without them the public webhook accepts anyone's requests.
+> **To turn it back on** (only with the owner's say-so): create a new bot with BotFather and put its token in
+> `/root/.config/voicenotebot/legacy.env` (the old bot no longer exists; the file lives outside the repository,
+> owner-only), then run the commands below and set the Telegram webhook to the API host's `/voicenotebot/webhook`
+> path with `secret_token` set to the same `WEBHOOK_SECRET`. The webhook now validates that secret token, checks the
+> sender allow-list (`ALLOWED_TELEGRAM_CHAT_IDS`/`ALLOWED_TELEGRAM_USER_IDS`) and applies body-size and rate limits.
 
-Configure:
+Configure (secrets outside the repository tree, owner-only):
 
 ```bash
-cd /root/voicenotebot
-cp .env.example .env
+install -d -m 0700 /root/.config/voicenotebot
+install -m 0600 /root/voicenotebot/.env.example /root/.config/voicenotebot/legacy.env
+$EDITOR /root/.config/voicenotebot/legacy.env
 ```
+
+`docker-compose.yml` reads `env_file: /root/.config/voicenotebot/legacy.env`.
 
 Run:
 
@@ -105,4 +109,6 @@ docker logs -f voicenotebot-worker-2
 
 ## Security reminder
 
-Secrets should live in local `.env` files and must not be committed.
+Secrets must live outside the repository tree, owner-only (`/root/.config/voicenotebot/`, 0700 directory and 0600
+files, audit finding 11), and must never be committed or copied into the repository. The repository keeps only
+`.env.example` templates.

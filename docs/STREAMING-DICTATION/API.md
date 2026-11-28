@@ -34,6 +34,7 @@ Authenticate with password. Sets session cookie.
 |--------|------|-----------|
 | 400 | `{ "error": "Password is required" }` | Missing or non-string password |
 | 401 | `{ "error": "Invalid credentials" }` | Wrong password or no `PASSWORD_HASH` configured |
+| 429 | `{ "error": "Too many login attempts. Try again later." }` | More than `LOGIN_MAX_ATTEMPTS` failures from one address, or `LOGIN_GLOBAL_MAX_ATTEMPTS` overall, within `LOGIN_WINDOW_MS`. Carries `Retry-After`; a correct password is refused too while blocked |
 
 ---
 

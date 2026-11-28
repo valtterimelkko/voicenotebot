@@ -1,0 +1,10 @@
+{
+  "name": "voicenotebot",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Repository root verification entry point. The testable Node product is Streaming Dictation (streaming-dictation/); the legacy Telegram bot is Python and is verified with pytest under tests/.",
+  "scripts": {
+    "test": "npm --prefix streaming-dictation/backend test && npm --prefix streaming-dictation/frontend test",
+    "typecheck": "npm --prefix streaming-dictation/backend run typecheck"
+  }
+}
