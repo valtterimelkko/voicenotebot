@@ -11,7 +11,8 @@ The backend serves both:
 That means one service on port `3100` is the operational centre of the app.
 
 The backend runs as a **dedicated unprivileged service user** and binds **one named interface**, not every
-interface (audit finding 10). See [Service user](#service-user) and [Listener address](#listener-address).
+interface (audit finding 10). See [Service user](#service-user-staged--the-committed-unit-still-runs-as-root) and
+[Listener addresses](#listener-addresses).
 
 ## Prerequisites
 
@@ -65,55 +66,81 @@ systemctl enable streaming-dictation
 systemctl start streaming-dictation
 ```
 
-### Service user
+### Service user (staged — the committed unit still runs as root)
 
-The unit runs as `voicenotebot:voicenotebot`, a system account with no home and no shell — not root. It runs `ffmpeg`
-over user-supplied media, so a codec/parser exploit or an application compromise must not land as root (audit
-finding 10). Create it once, then hand it the two paths it needs:
+The committed unit runs as `root` **on purpose** (parent ruling, 2026-11-28): `/root` is mode `0700` and no service
+account exists on this host, so a non-root user cannot reach `/root/voicenotebot` without host changes the owner has to
+approve. It already carries the hardening that needs no host rework (see below).
+
+The switch to a dedicated account is staged in [`streaming-dictation/systemd/nonroot.conf.example`](../../streaming-dictation/systemd/nonroot.conf.example),
+which lists every step and the checks to run before installing it. Summary — do all of it, or the service will not
+start:
 
 ```bash
 useradd --system --no-create-home --shell /usr/sbin/nologin voicenotebot
-
-# The data directory (transcripts, session rows, kept failed audio).
 chown -R voicenotebot:voicenotebot /root/voicenotebot/streaming-dictation/backend/data
-
-# The environment file the unit reads. It holds the secrets, so keep it 0600.
 chown voicenotebot:voicenotebot /root/.config/voicenotebot/streaming-dictation.env
 chmod 0600 /root/.config/voicenotebot/streaming-dictation.env
+# The app reads its own service token at boot (SERVICE_TOKEN_FILE), so the account needs it too.
+chown voicenotebot:voicenotebot /root/.config/streaming-dictation/service-token
+chmod 0600 /root/.config/streaming-dictation/service-token
+# /root is 0700: grant traverse-only access, never read.
+setfacl -m u:voicenotebot:--x /root /root/voicenotebot /root/.config \
+                             /root/.config/voicenotebot /root/.config/streaming-dictation
 ```
 
-`/root` itself is mode `0700`, so the service user also needs traversal (search) access to the two directories it
-reaches through it. Grant execute-only, never read:
+Then install the drop-in as `/etc/systemd/system/streaming-dictation.service.d/nonroot.conf`, `systemctl daemon-reload`
+and restart, and check **both** addresses (below) plus one dictation from the Wheelhouse large view.
+
+Why it matters: the app runs `ffmpeg` over user-supplied media, so a codec/parser exploit or an application compromise
+must not land as root (audit finding 10).
+
+Hardening that already applies under `root`: `NoNewPrivileges=yes`, `ProtectSystem=strict` with `ReadWritePaths=`
+limited to `backend/data` (the only path the backend writes: SQLite database/WAL/SHM and kept failed audio),
+`PrivateTmp=yes` (ffmpeg's temporary files live in a private directory), `PrivateDevices=yes`, `ProtectKernelTunables`,
+`ProtectKernelModules`, `ProtectControlGroups`, `RestrictSUIDSGID`, `LockPersonality`, `RestrictAddressFamilies=AF_INET
+AF_INET6 AF_UNIX` and `UMask=0077`. These were run as a disposable transient unit with the same properties before
+committing them.
+
+A token file that cannot be read is no longer silent: the backend logs a warning naming `SERVICE_TOKEN_FILE` (the token
+itself is never logged), instead of quietly serving with no service token at all.
+
+### Listener addresses
+
+The listener binds a **list of named interfaces**, one listener each, never every interface (audit finding 10: the
+live service answered on the host's public address). There are two consumers, and both must keep working (reviewer
+finding 1):
+
+| Consumer | Address it uses | Why |
+|----------|-----------------|-----|
+| Caddy (reverse proxy) | `172.18.0.1:3100` | Caddy runs in a Docker container and proxies to `host.docker.internal:3100`, which resolves to the docker bridge on the host |
+| Wheelhouse command centre | `127.0.0.1:3100` | `CC_DICTATION_URL` in its own unit; its large-view dictation mic posts through the service token |
+
+So `HOST` is a comma-separated list and **loopback is always included**. The default (`127.0.0.1,172.18.0.1`) already
+serves both, which is why the live environment file needs no change:
 
 ```bash
-# Traverse-only: the account can reach the build tree and data directory but cannot list /root.
-setfacl -m u:voicenotebot:--x /root /root/voicenotebot /root/.config
+# Optional override in /root/.config/voicenotebot/streaming-dictation.env. Never 0.0.0.0.
+HOST=127.0.0.1,172.18.0.1
 ```
 
-The unit has `ProtectSystem=strict` with `ReadWritePaths=` limited to `backend/data`: the build output, the frontend
-assets and the repository are read-only to the service, and `PrivateTmp=yes` keeps ffmpeg's temporary files in a
-private directory. `ffmpeg` must be executable by the service user (the default `/usr/bin/ffmpeg` is).
+A wildcard (`0.0.0.0`, `::`) is refused and replaced by that default, so a copy-pasted wildcard cannot expose the
+backend. Confirm the bridge address before relying on it (`ip -4 addr show | grep br-`; `getent hosts
+host.docker.internal` inside the Caddy container).
 
-### Listener address
-
-The listener is bound explicitly (`HOST`, default `127.0.0.1`), never left on Node's default of every interface
-(audit finding 10: the live service answered on the host's public address). **Caddy on this host runs in a Docker
-container** and reaches the backend as `host.docker.internal:3100`, which is the docker bridge address, not loopback,
-so a bare loopback bind would take dictation offline. The deployed environment file therefore names that single
-interface:
+The unit is ordered `After=docker.service` / `Wants=docker.service` so a reboot brings the bridge up first, and a bind
+that still fails is retried inside the process rather than exiting — so a missing interface cannot trip the unit's
+start limit. Verify both after any restart:
 
 ```bash
-# In /root/.config/voicenotebot/streaming-dictation.env — the docker bridge address Caddy reaches, nothing wider.
-HOST=172.18.0.1
+curl -s http://127.0.0.1:3100/health && curl -s http://172.18.0.1:3100/health   # both, not one
+ss -ltnp | grep 3100   # two listeners, no 0.0.0.0 and not the public address
 ```
 
-Confirm the bridge address before relying on it (`ip -4 addr show | grep br-`; `host.docker.internal` resolves to it from
-inside the Caddy container). If Caddy ever moves onto the host (or into host networking), change this to `127.0.0.1`
-and restrict the port at the firewall in the meantime:
+If Caddy ever moves onto the host (or into host networking), set `HOST=127.0.0.1` alone and keep the port firewalled:
 
 ```bash
-# Belt and braces while a bridge bind is in place: nothing but the host itself should reach 3100.
-iptables -I INPUT -p tcp --dport 3100 ! -s 172.18.0.1 -j DROP
+iptables -I INPUT -p tcp --dport 3100 ! -s 127.0.0.1 -j DROP
 ```
 
 ## Routine Deployment
@@ -180,8 +207,8 @@ Important points:
 - secure session cookies depend on HTTPS and correct proxy forwarding
 - microphone access from remote devices requires HTTPS
 - if login appears broken only in production, check the proxy before assuming the app code is wrong
-- the backend is not exposed on every interface: it binds the one address named by `HOST`, and the public entry point
-  is Caddy ([Listener address](#listener-address))
+- the backend is not exposed on every interface: it binds the addresses named by `HOST` (loopback plus the docker
+  bridge by default), one listener each, and the public entry point is Caddy ([Listener addresses](#listener-addresses))
 
 ## Session Store
 
@@ -197,7 +224,7 @@ there and fill it in; the repository keeps only the example.
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
 | `PORT` | No | `3100` | Server listen port |
-| `HOST` | No | `127.0.0.1` | Interface the listener binds. Never `0.0.0.0`. Caddy is a container here and needs the docker bridge address (`172.18.0.1`); see [Listener address](#listener-address) |
+| `HOST` | No | `127.0.0.1,172.18.0.1` | Comma-separated interfaces to bind, one listener each; loopback is always included and a wildcard is refused. The default already serves both the containerised Caddy (bridge) and the Wheelhouse (loopback); see [Listener addresses](#listener-addresses) |
 | `NODE_ENV` | No | `development` | Set to `production` for secure cookies |
 | `SESSION_SECRET` | **Yes in production** | development placeholder | Session signing secret. Production **refuses to start** unless it is set, at least 32 characters and not the placeholder; a missing secret would let anyone forge a session cookie |
 | `PASSWORD_HASH` | Yes | (empty) | bcrypt hash for login |

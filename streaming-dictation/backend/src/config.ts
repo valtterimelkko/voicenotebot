@@ -1,11 +1,22 @@
 import fs from 'fs';
 import path from 'path';
 
-function readServiceToken(file: string | undefined): string {
+/**
+ * Read the local service token, warning when a configured file cannot be read.
+ *
+ * Returning an empty token silently made a permission problem indistinguishable from "no token configured", which
+ * shows up only as the Wheelhouse's dictation mic being refused with 401 and nothing in the log (reviewer finding 2,
+ * 2026-11-28). The token itself is never logged.
+ */
+export function readServiceToken(file: string | undefined): string {
   if (!file) return '';
   try {
     return fs.readFileSync(file, 'utf8').trim();
-  } catch {
+  } catch (err) {
+    console.warn(
+      `service token could not be read from SERVICE_TOKEN_FILE=${file} ` +
+        `(${err instanceof Error ? err.message : String(err)}): the recording routes will accept no service token`,
+    );
     return '';
   }
 }
@@ -13,6 +24,29 @@ function readServiceToken(file: string | undefined): string {
 /** The public development secret. Never acceptable in production (audit finding 4, 2026-11-27). */
 export const SESSION_SECRET_PLACEHOLDER = 'dev-secret-change-in-prod';
 const MIN_PRODUCTION_SECRET_LENGTH = 32;
+
+/**
+ * Where the backend listens by default: loopback for host-local callers, plus the docker bridge a containerised
+ * reverse proxy reaches (see `config.hosts`).
+ */
+export const DEFAULT_LISTEN_HOSTS = ['127.0.0.1', '172.18.0.1'];
+
+/**
+ * Turn the `HOST` setting into the list of interfaces to bind, one listener each.
+ *
+ * Loopback is always included, so a host-local client (the Wheelhouse command centre's dictation mic, `curl
+ * localhost`) keeps working whatever else is configured. A wildcard is dropped: naming the interfaces is the whole
+ * point of audit finding 10 — the old code listened on every interface, including the public one.
+ */
+export function resolveListenHosts(raw?: string): string[] {
+  const requested = (raw ?? '')
+    .split(/[,\s]+/)
+    .map((host) => host.trim())
+    .filter(Boolean)
+    .filter((host) => host !== '0.0.0.0' && host !== '::' && host !== '*');
+  const hosts = requested.length > 0 ? requested : DEFAULT_LISTEN_HOSTS;
+  return [...new Set(['127.0.0.1', ...hosts])];
+}
 
 /**
  * The session-signing secret, resolved so that a production start fails closed.
@@ -47,12 +81,14 @@ export function resolveSessionSecret(env: NodeJS.ProcessEnv = process.env): stri
 export const config = {
   port: parseInt(process.env.PORT || '3100', 10),
   /**
-   * The interface to listen on (audit finding 10). Node's default is every interface, which published the backend
-   * to the world whenever the host firewall was missing. Loopback is the safe default; a reverse proxy that runs in
-   * a container on this host reaches the backend through the docker bridge, so that deployment sets `HOST` explicitly
-   * (documented in OPERATIONS.md).
+   * The interfaces to listen on — one listener each, never a wildcard (audit finding 10).
+   *
+   * There are two consumers on this host and both must keep working (reviewer finding 1, 2026-11-28): Caddy runs in a
+   * Docker container and reaches the backend as `host.docker.internal:3100`, the docker bridge address
+   * (172.18.0.1); the Wheelhouse command centre calls `http://127.0.0.1:3100/api/recordings` from the host. A single
+   * Node listener binds one address, so a single address would cut one of them off.
    */
-  host: process.env.HOST || '127.0.0.1',
+  hosts: resolveListenHosts(process.env.HOST),
   nodeEnv: process.env.NODE_ENV || 'development',
   sessionSecret: resolveSessionSecret(),
   passwordHash: process.env.PASSWORD_HASH || '',

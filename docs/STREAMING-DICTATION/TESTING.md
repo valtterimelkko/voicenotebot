@@ -13,7 +13,7 @@ npm run typecheck
 ```
 
 Result:
-- **194 tests passed**
+- **209 tests passed**
 - typecheck passed
 - lint passes
 
@@ -56,8 +56,13 @@ Result:
 `tests/recording-limits.test.ts` (per-chunk/total-byte/duration caps, the idle sweeper, and that a large audio body is
 answered `401` before it is read), `tests/speculative-settlement.test.ts` (a failed speculative pass settles rather
 than rejecting, on every path), `tests/session-store.test.ts` (sessions round-trip through the `sessions` table and
-survive a restart), `tests/systemd-hardening.test.ts` (the unit does not run as root and keeps its sandbox
-directives) and `tests/dependency-pinning.test.ts` (`npm ci`, hash-pinned requirements, digest-pinned base images).
+survive a restart), `tests/systemd-hardening.test.ts` (the unit keeps its root-safe sandbox directives, the staged
+non-root switch and its prerequisites, and starts after Docker) and `tests/dependency-pinning.test.ts` (`npm ci`,
+hash-pinned requirements, digest-pinned base images).
+
+After the correction round (reviewer findings, 2026-11-28): `tests/listener.test.ts` (the listen-address list: loopback
+always kept, wildcard refused, and one unbindable address does not stop the others from serving) and
+`tests/service-token-read.test.ts` (an unreadable `SERVICE_TOKEN_FILE` warns instead of silently serving no token).
 
 ## Frameworks
 

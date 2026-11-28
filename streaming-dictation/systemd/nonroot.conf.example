@@ -1,0 +1,47 @@
+# Staged non-root switch for streaming-dictation.service — NOT installed.
+#
+# The committed unit still runs as root on purpose (parent ruling, 2026-11-28): /root is mode 0700 and no service
+# account exists on this host, so a non-root user cannot reach /root/voicenotebot without host changes the owner has to
+# approve. This drop-in is the switch, and it only works once every step below is done. Installing it before then
+# leaves the service unable to start.
+#
+# Audit finding 10: the app needs network access and its own data directory, nothing else, yet it was running as root
+# while invoking ffmpeg on user-supplied media — a codec or application exploit landed as root.
+#
+# ── Steps (all as root, none done by the remediation lane) ───────────────────────────────────────────────────────────
+#  1. Create the account:
+#       useradd --system --no-create-home --shell /usr/sbin/nologin voicenotebot
+#  2. Give it the data directory (SQLite database/WAL/SHM and kept failed audio):
+#       chown -R voicenotebot:voicenotebot /root/voicenotebot/streaming-dictation/backend/data
+#  3. Give it the environment file (it holds the secrets; keep 0600):
+#       chown voicenotebot:voicenotebot /root/.config/voicenotebot/streaming-dictation.env
+#       chmod 0600 /root/.config/voicenotebot/streaming-dictation.env
+#  4. Give it the local service token — it is read at boot by the app itself (SERVICE_TOKEN_FILE), not by systemd, so
+#     the account must be able to read it. Without this the recording routes accept no service token at all and the
+#     Wheelhouse's dictation mic gets 401 (reviewer finding 2):
+#       chown voicenotebot:voicenotebot /root/.config/streaming-dictation/service-token
+#       chmod 0600 /root/.config/streaming-dictation/service-token
+#  5. Give it traverse (search) access to every directory on the way — /root is 0700, so nothing below it is reachable
+#     otherwise. Execute-only: the account can reach the paths it needs but cannot list /root.
+#       setfacl -m u:voicenotebot:--x /root /root/voicenotebot /root/.config \
+#                                /root/.config/voicenotebot /root/.config/streaming-dictation
+#     (If setfacl is unavailable, the alternative is moving the deployment out of /root — an owner decision.)
+#  6. The build tree itself only needs to be readable: /root/voicenotebot is root:root 0755, which is fine.
+#  7. Confirm before switching:
+#       sudo -u voicenotebot test -r /root/.config/streaming-dictation/service-token && echo token-ok
+#       sudo -u voicenotebot test -w /root/voicenotebot/streaming-dictation/backend/data && echo data-ok
+#       sudo -u voicenotebot test -r /root/voicenotebot/streaming-dictation/backend/dist/index.js && echo build-ok
+#  8. Install this file as /etc/systemd/system/streaming-dictation.service.d/nonroot.conf, then:
+#       systemctl daemon-reload && systemctl restart streaming-dictation
+#       curl -s http://127.0.0.1:3100/health && curl -s http://172.18.0.1:3100/health   # both, not one
+#       systemctl show streaming-dictation -p User   # → voicenotebot
+#       # and dictate once from the Wheelhouse large view (its mic uses the service token over 127.0.0.1).
+#
+# Rollback: remove the drop-in, `systemctl daemon-reload`, `systemctl restart streaming-dictation`. The ownership and
+# ACL changes can stay: root can still read everything.
+
+[Service]
+User=voicenotebot
+Group=voicenotebot
+# Read-only home stays sensible here: the build tree is read-only to the runtime either way.
+ProtectHome=read-only
