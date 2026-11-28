@@ -66,6 +66,10 @@ That means:
 
 If the process restarts during a recording, that in-progress recording is lost.
 
+An abandoned recording (browser closed, phone asleep) is not held for ever: a sweeper drops it after
+`RECORDING_IDLE_MS` (15 minutes) without a chunk, and a recording is also capped by chunk size, total bytes and
+duration (audit finding 5).
+
 ## STT Behaviour
 
 Current model:
@@ -112,7 +116,7 @@ The backend serves the built frontend `dist/` directory directly. In production,
 SQLite stores:
 - transcripts
 - user settings
-- sessions
+- sessions (the express-session store; they survive a restart, expired rows swept hourly)
 
 Retention cleanup periodically deletes expired transcript rows.
 

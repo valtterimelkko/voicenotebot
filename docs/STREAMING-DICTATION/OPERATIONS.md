@@ -26,7 +26,7 @@ interface (audit finding 10). See [Service user](#service-user) and [Listener ad
 
 ```bash
 cd /root/voicenotebot/streaming-dictation/backend
-npm install
+npm ci
 
 # Secrets live outside the repository tree, owner-only, so no git operation can publish them.
 install -d -m 0700 /root/.config/voicenotebot
@@ -52,7 +52,7 @@ npm run build
 
 ```bash
 cd /root/voicenotebot/streaming-dictation/frontend
-npm install
+npm ci
 npm run build
 ```
 
@@ -126,9 +126,9 @@ bash /root/voicenotebot/streaming-dictation/scripts/deploy.sh
 
 What it does:
 1. checks that the environment file `/root/.config/voicenotebot/streaming-dictation.env` exists
-2. installs backend dependencies
+2. installs backend dependencies with `npm ci` (the lockfile is enforced, audit finding 12)
 3. builds backend TypeScript
-4. installs frontend dependencies
+4. installs frontend dependencies with `npm ci`
 5. builds the frontend bundle
 6. restarts the `streaming-dictation` systemd service
 7. shows recent service status/logs

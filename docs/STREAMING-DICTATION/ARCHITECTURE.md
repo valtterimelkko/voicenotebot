@@ -96,6 +96,10 @@ Browser Microphone
 
 Active recordings are stored in an in-memory `Map`, not in SQLite. If the backend restarts during a recording, that recording is lost.
 
+The map is bounded (audit finding 5): one chunk, the whole recording's bytes and its duration have configured caps,
+and an idle sweeper drops a recording whose owner went quiet for `RECORDING_IDLE_MS` (15 minutes by default). See
+[API](./API.md#post-apirecordingsidstream) and [OPERATIONS](./OPERATIONS.md#environment-variables).
+
 ## Warmup behaviour
 
 The backend exposes `POST /api/recordings/warmup`.
@@ -171,7 +175,8 @@ Single-row table (`id = 1`):
 
 ### `sessions`
 
-Used by express-session store:
+Used by the express-session store (`src/services/session-store.ts`): sessions survive a service restart, and expired
+rows are swept hourly (audit finding 13).
 
 | Column | Type |
 |--------|------|
@@ -181,7 +186,7 @@ Used by express-session store:
 
 ## Session Management
 
-- **Library**: express-session with SQLite-backed session persistence
+- **Library**: express-session with SQLite-backed session persistence (the `sessions` table, same database)
 - **Cookie**: httpOnly, secure in production, sameSite=lax
 - **TTL**: 7 days
 - **Auth model**: single shared password, not multi-user accounts

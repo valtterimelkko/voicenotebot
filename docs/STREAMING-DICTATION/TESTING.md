@@ -13,7 +13,7 @@ npm run typecheck
 ```
 
 Result:
-- **143 tests passed**
+- **194 tests passed**
 - typecheck passed
 - lint passes
 
@@ -37,7 +37,7 @@ npm run build
 ```
 
 Result:
-- **29 tests passed**
+- **38 tests passed**
 - typecheck passed
 - production build passed
 
@@ -50,6 +50,14 @@ npm run lint
 
 Result:
 - lint passes
+
+### The 27 Nov 2026 audit fixes
+
+`tests/recording-limits.test.ts` (per-chunk/total-byte/duration caps, the idle sweeper, and that a large audio body is
+answered `401` before it is read), `tests/speculative-settlement.test.ts` (a failed speculative pass settles rather
+than rejecting, on every path), `tests/session-store.test.ts` (sessions round-trip through the `sessions` table and
+survive a restart), `tests/systemd-hardening.test.ts` (the unit does not run as root and keeps its sandbox
+directives) and `tests/dependency-pinning.test.ts` (`npm ci`, hash-pinned requirements, digest-pinned base images).
 
 ## Frameworks
 

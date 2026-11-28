@@ -123,10 +123,11 @@ See [`docs/STREAMING-DICTATION/README.md`](docs/STREAMING-DICTATION/README.md) f
 First-time setup (from [`docs/STREAMING-DICTATION/OPERATIONS.md`](docs/STREAMING-DICTATION/OPERATIONS.md)):
 
 ```bash
-cd streaming-dictation/backend && npm install && cp .env.example .env
-# add PASSWORD_HASH + OPENAI_API_KEY to .env, then:
+cd streaming-dictation/backend && npm ci
+# secrets live outside the repository tree: /root/.config/voicenotebot/streaming-dictation.env (see OPERATIONS.md)
 npm run build
-cd ../frontend && npm install && npm run build
+cd ../frontend && npm ci && npm run build
+sudo useradd --system --no-create-home --shell /usr/sbin/nologin voicenotebot   # the service does not run as root
 sudo cp streaming-dictation/systemd/streaming-dictation.service /etc/systemd/system/ && sudo systemctl enable --now streaming-dictation
 ```
 

@@ -11,6 +11,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import request from 'supertest';
 import http from 'node:http';
+import bcrypt from 'bcrypt';
 import { config } from '../src/config';
 
 // These tests are about resource limits, not transcription: never let a speculative pass reach a provider.
@@ -161,14 +162,17 @@ describe('body parsing behind authentication', () => {
   let db: ReturnType<typeof createTestDb>;
   let app: ReturnType<typeof createApp>;
   let savedJsonLimit: string;
+  let savedChunkLimit: number;
 
   beforeEach(() => {
     savedJsonLimit = config.jsonBodyLimit;
+    savedChunkLimit = config.maxChunkBytes;
     db = createTestDb();
   });
 
   afterEach(() => {
     config.jsonBodyLimit = savedJsonLimit;
+    config.maxChunkBytes = savedChunkLimit;
   });
 
   it('answers 401 for a large audio body without reading it', async () => {
@@ -225,5 +229,24 @@ describe('body parsing behind authentication', () => {
       .send({ password: 'x'.repeat(64 * 1024) });
 
     expect(res.status).toBe(413);
+  });
+
+  it('names the audio chunk limit when the body parser refuses an oversized chunk', async () => {
+    config.maxChunkBytes = 1024;
+    config.passwordHash = bcrypt.hashSync('testpassword', 4);
+    app = createApp(db);
+
+    const agent = request.agent(app);
+    await agent.post('/auth/login').send({ password: 'testpassword' });
+    const start = await agent.post('/api/recordings/start');
+    expect(start.status).toBe(200);
+
+    const res = await agent
+      .post(`/api/recordings/${start.body.id}/stream`)
+      .set('content-type', 'application/octet-stream')
+      .send(Buffer.alloc(4096, 1));
+
+    expect(res.status).toBe(413);
+    expect(res.body.error).toBe('Audio chunk is too large');
   });
 });

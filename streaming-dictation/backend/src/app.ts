@@ -48,7 +48,21 @@ export function createApp(db: DB, opts: CreateAppOptions = {}): express.Applicat
   // Per-route body limits: the API's JSON is a password or a settings row, so a small cap is ample. Audio is the only
   // large body, it is raw octet-stream, and it is parsed only on the authenticated recording routes.
   const jsonBody = express.json({ limit: config.jsonBodyLimit });
-  const audioBody = express.raw({ type: 'application/octet-stream', limit: config.maxChunkBytes });
+  const rawAudioBody = express.raw({ type: 'application/octet-stream', limit: config.maxChunkBytes });
+  /**
+   * The audio body parser, with a refusal that names the limit.
+   *
+   * body-parser's own over-limit error is a generic "request entity too large"; the route's own check (which this
+   * backstops) answers "Audio chunk is too large". Both are 413, and the documented body should be the honest one.
+   */
+  const audioBody: express.RequestHandler = (req, res, next) => {
+    rawAudioBody(req, res, (err?: unknown) => {
+      if (err && typeof err === 'object' && (err as { type?: string }).type === 'entity.too.large') {
+        return res.status(413).json({ error: 'Audio chunk is too large' });
+      }
+      return next(err);
+    });
+  };
 
   app.use('/auth', jsonBody, authRouter(db));
   app.use('/api/recordings', requireAuthOrServiceToken, audioBody, recordingsRouter(db));
