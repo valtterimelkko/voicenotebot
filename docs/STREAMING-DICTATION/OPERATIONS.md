@@ -137,13 +137,16 @@ there and fill it in; the repository keeps only the example.
 |----------|----------|---------|-------------|
 | `PORT` | No | `3100` | Server listen port |
 | `NODE_ENV` | No | `development` | Set to `production` for secure cookies |
-| `SESSION_SECRET` | Yes | `dev-secret-change-in-prod` | Session signing secret |
+| `SESSION_SECRET` | **Yes in production** | development placeholder | Session signing secret. Production **refuses to start** unless it is set, at least 32 characters and not the placeholder; a missing secret would let anyone forge a session cookie |
 | `PASSWORD_HASH` | Yes | (empty) | bcrypt hash for login |
 | `OPENAI_API_KEY` | Yes | (empty) | OpenAI API key (STT and cleanup) |
 | `DEFAULT_CLEANUP_MODEL` | No | `google/gemma-4-26b-a4b-it` | informational; the cleanup service pins its model in code and `/api/settings` reports the truth |
 | `XAI_API_KEY` | **Yes (for STT)** | — | xAI key; primary transcription via `https://api.x.ai/v1/stt` (falls back to local ASR, then OpenAI) |
 | `OPENROUTER_API_KEY` | **Yes (for cleanup)** | — | OpenRouter key; cleanup runs on `google/gemma-4-26b-a4b-it` |
 | `RETENTION_DAYS` | No | `14` | Auto-delete transcripts after N days |
+| `LOGIN_MAX_ATTEMPTS` | No | `5` | Failed logins allowed from one address within the window |
+| `LOGIN_GLOBAL_MAX_ATTEMPTS` | No | `50` | Failed logins allowed across all addresses within the window (so rotating addresses does not help) |
+| `LOGIN_WINDOW_MS` | No | `900000` | Login throttle window (15 minutes) |
 | `DATABASE_PATH` | No | `data/transcripts.db` | SQLite file path |
 | `FAILED_AUDIO_DIR` | No | `data/failed-audio` | where failed dictations keep their audio for 24 h (see Retention); empty turns it off |
 | `FFMPEG_PATH` | No | `/usr/bin/ffmpeg` | ffmpeg used only to re-decode a recording the upstream transcribed in part (see Transcription Coverage); the absolute path is the default so the unit's `PATH` does not matter |

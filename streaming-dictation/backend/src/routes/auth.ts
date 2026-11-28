@@ -1,19 +1,42 @@
 import { Router, Request, Response } from 'express';
 import { DB } from '../db';
 import { verifyPassword } from '../services/auth';
+import { config } from '../config';
+import { LoginThrottle } from '../services/login-throttle';
 
-export function authRouter(_db: DB): Router {
+/**
+ * The process-wide login limiter (audit finding 3). It is created once so every request shares one budget;
+ * a limiter per request would throttle nothing.
+ */
+export const defaultLoginThrottle = new LoginThrottle({
+  maxAttempts: config.loginMaxAttempts,
+  windowMs: config.loginWindowMs,
+  globalMaxAttempts: config.loginGlobalMaxAttempts,
+});
+
+export function authRouter(_db: DB, throttle: LoginThrottle = defaultLoginThrottle): Router {
   const router = Router();
 
   router.post('/login', async (req: Request, res: Response) => {
+    // `req.ip` honours the app's `trust proxy` setting, so behind Caddy this is the client, not the proxy.
+    const address = req.ip ?? 'unknown';
+
+    // Refuse a blocked caller before spending a bcrypt comparison on it.
+    if (throttle.isBlocked(address)) {
+      res.set('Retry-After', String(throttle.retryAfterSeconds(address)));
+      return res.status(429).json({ error: 'Too many login attempts. Try again later.' });
+    }
+
     const { password } = req.body;
     if (!password || typeof password !== 'string') {
       return res.status(400).json({ error: 'Password is required' });
     }
     const valid = await verifyPassword(password);
     if (!valid) {
+      throttle.recordFailure(address);
       return res.status(401).json({ error: 'Invalid credentials' });
     }
+    throttle.recordSuccess(address);
     req.session.userId = 'user';
     res.json({ ok: true });
   });
