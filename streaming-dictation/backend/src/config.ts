@@ -21,7 +21,7 @@ export const config = {
   xaiApiKey: process.env.XAI_API_KEY || '',
   openrouterApiKey: process.env.OPENROUTER_API_KEY || '',
   defaultCleanupModel: (process.env.DEFAULT_CLEANUP_MODEL || 'google/gemma-4-26b-a4b-it') as 'google/gemma-4-26b-a4b-it',
-  retentionDays: parseInt(process.env.RETENTION_DAYS || '60', 10),
+  retentionDays: parseInt(process.env.RETENTION_DAYS || '14', 10),
   databasePath: process.env.DATABASE_PATH || path.join(__dirname, '..', 'data', 'transcripts.db'),
   sessionTtlMs: 7 * 24 * 60 * 60 * 1000,
   /** Failed dictations keep their audio here for a day (owner, 2026-10-30); empty turns it off. */

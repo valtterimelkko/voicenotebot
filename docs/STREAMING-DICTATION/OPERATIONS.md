@@ -190,7 +190,12 @@ dictations are saved in this history like any other. Details: `/root/command-cen
 ## Retention Behaviour
 
 - Retention applies to saved transcript history.
-- Expired transcripts are deleted automatically on an interval.
+- Expired transcripts are deleted automatically: the sweep runs **hourly, and once at boot** (11 Nov 2026: the
+  interval was weekly and there was no boot sweep, so a 14-day history could persist for about three weeks).
+- `expires_at` is fixed when a transcript is saved, so changing the retention period affects newly saved
+  transcripts; it does not rewrite the expiry of rows already stored.
+- The default for a new install is **14 days** (`RETENTION_DAYS`, the `user_settings` row and the settings API
+  agree).
 - The retention period can be changed via env or settings API.
 - In-progress recordings are **not** protected by the database; they live in memory until finish.
 - **Failed dictations keep their audio for 24 hours** (owner, 30 Oct 2026), for every caller (this PWA, the

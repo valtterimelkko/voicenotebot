@@ -17,7 +17,7 @@ describe('settings routes', () => {
     const res = await request(app).get('/api/settings');
     expect(res.status).toBe(200);
     expect(res.body.default_cleanup_model).toBe('gpt-5-nano');
-    expect(res.body.retention_days).toBe(60);
+    expect(res.body.retention_days).toBe(14);
     expect(res.body.stt_vocabulary).toBe('');
     expect(res.body.stt_language).toBe('en');
   });
@@ -64,7 +64,7 @@ describe('settings routes', () => {
       .send({ default_cleanup_model: 'gpt-5-nano' });
     expect(res.status).toBe(200);
     expect(res.body.default_cleanup_model).toBe('gpt-5-nano');
-    expect(res.body.retention_days).toBe(60);
+    expect(res.body.retention_days).toBe(14);
     expect(res.body.stt_vocabulary).toBe('');
   });
 
@@ -93,7 +93,7 @@ describe('settings routes', () => {
       .put('/api/settings')
       .send({ retention_days: 'not a number' });
     expect(res.status).toBe(200);
-    expect(res.body.retention_days).toBe(60);
+    expect(res.body.retention_days).toBe(14);
   });
 
   it('PUT / ignores invalid cleanup_model type', async () => {
@@ -110,7 +110,7 @@ describe('settings routes', () => {
       .send({});
     expect(res.status).toBe(200);
     expect(res.body.default_cleanup_model).toBe('gpt-5-nano');
-    expect(res.body.retention_days).toBe(60);
+    expect(res.body.retention_days).toBe(14);
     expect(res.body.stt_vocabulary).toBe('');
   });
 
@@ -121,7 +121,7 @@ describe('settings routes', () => {
     expect(res.status).toBe(200);
     expect(res.body.stt_vocabulary).toBe('Claude\nAnthropic');
     expect(res.body.default_cleanup_model).toBe('gpt-5-nano');
-    expect(res.body.retention_days).toBe(60);
+    expect(res.body.retention_days).toBe(14);
   });
 
   it('PUT / ignores invalid stt_vocabulary type', async () => {

@@ -27,7 +27,7 @@ export function settingsRouter(db: DB): Router {
     // truth: the service constants), not what the settings row claims — the
     // UI must not silently drift from reality when a constant changes.
     res.json({
-      ...(row ?? { default_cleanup_model: 'google/gemma-4-26b-a4b-it', retention_days: 60, stt_vocabulary: '', stt_language: 'en' }),
+      ...(row ?? { default_cleanup_model: 'google/gemma-4-26b-a4b-it', retention_days: 14, stt_vocabulary: '', stt_language: 'en' }),
       effective_cleanup_model: CLEANUP_MODEL,
       cleanup_provider: CLEANUP_PROVIDER,
       stt_model: STT_MODEL,
