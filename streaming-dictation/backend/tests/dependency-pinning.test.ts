@@ -57,4 +57,20 @@ describe('locked dependency installs', () => {
       expect(read(rel)).toMatch(/pip install[^\n]*--require-hashes/);
     }
   });
+
+  // The two `--require-hashes` lines above only bind what they install. A second, unhashed `pip install -r` later in
+  // the same Dockerfile re-resolves a floating requirement set and can upgrade the very packages just pinned, which
+  // defeats the lock (audit finding 12). Every pip install in these Dockerfiles must therefore be hash-checked.
+  it.each(['worker/Dockerfile', 'webhook/Dockerfile'])(
+    '%s never runs an unhash-checked pip install',
+    (rel) => {
+      const installLines = read(rel)
+        .split('\n')
+        .filter((line) => /\bpip install\b/.test(line));
+      expect(installLines.length).toBeGreaterThan(0);
+      for (const line of installLines) {
+        expect(line).toMatch(/--require-hashes/);
+      }
+    },
+  );
 });

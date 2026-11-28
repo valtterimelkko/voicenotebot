@@ -19,8 +19,10 @@ RUN pip install --no-cache-dir --require-hashes -r requirements.txt
 COPY shared/ ./shared/
 COPY webhook/ ./webhook/
 
-# Install shared dependencies if they exist
-RUN if [ -f shared/requirements.txt ]; then pip install --no-cache-dir -r shared/requirements.txt; fi
+# `shared/requirements.txt` is deliberately not installed: it names httpx, structlog and pydantic as floating `>=`
+# ranges, and all three already arrive hash-pinned through `webhook/requirements.txt` above. Installing it as well
+# would re-resolve those same packages without hashes and could upgrade them past the reviewed versions (audit
+# finding 12). `shared/` imports nothing outside that set, so no separate install is needed.
 
 # Change to webhook directory for imports
 WORKDIR /app/webhook
