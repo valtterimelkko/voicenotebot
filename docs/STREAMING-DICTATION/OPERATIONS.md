@@ -10,6 +10,9 @@ The backend serves both:
 
 That means one service on port `3100` is the operational centre of the app.
 
+The backend runs as a **dedicated unprivileged service user** and binds **one named interface**, not every
+interface (audit finding 10). See [Service user](#service-user) and [Listener address](#listener-address).
+
 ## Prerequisites
 
 - Node.js 20+
@@ -60,6 +63,57 @@ cp /root/voicenotebot/streaming-dictation/systemd/streaming-dictation.service /e
 systemctl daemon-reload
 systemctl enable streaming-dictation
 systemctl start streaming-dictation
+```
+
+### Service user
+
+The unit runs as `voicenotebot:voicenotebot`, a system account with no home and no shell — not root. It runs `ffmpeg`
+over user-supplied media, so a codec/parser exploit or an application compromise must not land as root (audit
+finding 10). Create it once, then hand it the two paths it needs:
+
+```bash
+useradd --system --no-create-home --shell /usr/sbin/nologin voicenotebot
+
+# The data directory (transcripts, session rows, kept failed audio).
+chown -R voicenotebot:voicenotebot /root/voicenotebot/streaming-dictation/backend/data
+
+# The environment file the unit reads. It holds the secrets, so keep it 0600.
+chown voicenotebot:voicenotebot /root/.config/voicenotebot/streaming-dictation.env
+chmod 0600 /root/.config/voicenotebot/streaming-dictation.env
+```
+
+`/root` itself is mode `0700`, so the service user also needs traversal (search) access to the two directories it
+reaches through it. Grant execute-only, never read:
+
+```bash
+# Traverse-only: the account can reach the build tree and data directory but cannot list /root.
+setfacl -m u:voicenotebot:--x /root /root/voicenotebot /root/.config
+```
+
+The unit has `ProtectSystem=strict` with `ReadWritePaths=` limited to `backend/data`: the build output, the frontend
+assets and the repository are read-only to the service, and `PrivateTmp=yes` keeps ffmpeg's temporary files in a
+private directory. `ffmpeg` must be executable by the service user (the default `/usr/bin/ffmpeg` is).
+
+### Listener address
+
+The listener is bound explicitly (`HOST`, default `127.0.0.1`), never left on Node's default of every interface
+(audit finding 10: the live service answered on the host's public address). **Caddy on this host runs in a Docker
+container** and reaches the backend as `host.docker.internal:3100`, which is the docker bridge address, not loopback,
+so a bare loopback bind would take dictation offline. The deployed environment file therefore names that single
+interface:
+
+```bash
+# In /root/.config/voicenotebot/streaming-dictation.env — the docker bridge address Caddy reaches, nothing wider.
+HOST=172.18.0.1
+```
+
+Confirm the bridge address before relying on it (`ip -4 addr show | grep br-`; `host.docker.internal` resolves to it from
+inside the Caddy container). If Caddy ever moves onto the host (or into host networking), change this to `127.0.0.1`
+and restrict the port at the firewall in the meantime:
+
+```bash
+# Belt and braces while a bridge bind is in place: nothing but the host itself should reach 3100.
+iptables -I INPUT -p tcp --dport 3100 ! -s 172.18.0.1 -j DROP
 ```
 
 ## Routine Deployment
@@ -126,6 +180,13 @@ Important points:
 - secure session cookies depend on HTTPS and correct proxy forwarding
 - microphone access from remote devices requires HTTPS
 - if login appears broken only in production, check the proxy before assuming the app code is wrong
+- the backend is not exposed on every interface: it binds the one address named by `HOST`, and the public entry point
+  is Caddy ([Listener address](#listener-address))
+
+## Session Store
+
+Sessions are stored in the `sessions` table of the same SQLite database and survive a service restart; expired rows
+are swept hourly. See [AUTH](./AUTH.md).
 
 ## Environment Variables
 
@@ -136,6 +197,7 @@ there and fill it in; the repository keeps only the example.
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
 | `PORT` | No | `3100` | Server listen port |
+| `HOST` | No | `127.0.0.1` | Interface the listener binds. Never `0.0.0.0`. Caddy is a container here and needs the docker bridge address (`172.18.0.1`); see [Listener address](#listener-address) |
 | `NODE_ENV` | No | `development` | Set to `production` for secure cookies |
 | `SESSION_SECRET` | **Yes in production** | development placeholder | Session signing secret. Production **refuses to start** unless it is set, at least 32 characters and not the placeholder; a missing secret would let anyone forge a session cookie |
 | `PASSWORD_HASH` | Yes | (empty) | bcrypt hash for login |
@@ -144,6 +206,11 @@ there and fill it in; the repository keeps only the example.
 | `XAI_API_KEY` | **Yes (for STT)** | — | xAI key; primary transcription via `https://api.x.ai/v1/stt` (falls back to local ASR, then OpenAI) |
 | `OPENROUTER_API_KEY` | **Yes (for cleanup)** | — | OpenRouter key; cleanup runs on `google/gemma-4-26b-a4b-it` |
 | `RETENTION_DAYS` | No | `14` | Auto-delete transcripts after N days |
+| `JSON_BODY_LIMIT` | No | `64kb` | Cap on parsed JSON bodies (a password or a settings row) |
+| `MAX_CHUNK_BYTES` | No | `1048576` | Cap on one audio chunk; the recorder sends about a second at a time |
+| `MAX_RECORDING_BYTES` | No | `67108864` | Cap on one recording's total buffered audio (64 MB) |
+| `MAX_RECORDING_MS` | No | `7200000` | Wall-clock cap on one recording (2 hours) |
+| `RECORDING_IDLE_MS` | No | `900000` | An abandoned recording is swept from memory after this long without a chunk (15 minutes) |
 | `LOGIN_MAX_ATTEMPTS` | No | `5` | Failed logins allowed from one address within the window |
 | `LOGIN_GLOBAL_MAX_ATTEMPTS` | No | `50` | Failed logins allowed across all addresses within the window (so rotating addresses does not help) |
 | `LOGIN_WINDOW_MS` | No | `900000` | Login throttle window (15 minutes) |

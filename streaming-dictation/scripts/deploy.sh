@@ -21,15 +21,15 @@ if [ ! -f "$ENV_FILE" ]; then
   exit 1
 fi
 
-echo "Installing backend dependencies..."
-npm install --production=false
+echo "Installing backend dependencies (locked)..."
+npm ci --production=false
 
 echo "Building TypeScript backend..."
 npm run build
 
-echo "Installing frontend dependencies..."
+echo "Installing frontend dependencies (locked)..."
 cd "$FRONTEND_DIR"
-npm install --production=false
+npm ci --production=false
 
 echo "Building frontend..."
 npm run build

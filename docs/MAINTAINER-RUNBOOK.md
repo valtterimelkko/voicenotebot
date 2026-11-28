@@ -91,6 +91,27 @@ docker compose ps
 curl http://localhost:9999/health
 ```
 
+### Pinned dependencies
+
+The Python requirements and both Docker base images are pinned (audit finding 12). `worker/requirements.txt` and
+`webhook/requirements.txt` are `pip-compile` output with hashes, and the Dockerfiles install them with
+`--require-hashes`, so a rebuild either gets exactly the reviewed packages or fails. Do not edit the pinned files by
+hand: change the loose spec in the matching `requirements.in`, regenerate, and review the diff.
+
+```bash
+pip install uv
+cd /root/voicenotebot
+uv pip compile worker/requirements.in  --generate-hashes --python-version 3.11 -o worker/requirements.txt
+uv pip compile webhook/requirements.in --generate-hashes --python-version 3.11 -o webhook/requirements.txt
+```
+
+Both Dockerfiles take `python:3.11-slim` by digest. To move to a newer base image, resolve its digest deliberately and
+rebuild — never replace the digest with a tag:
+
+```bash
+docker buildx imagetools inspect python:3.11-slim   # prints `Digest: sha256:...` for the multi-arch index
+```
+
 Logs:
 
 ```bash

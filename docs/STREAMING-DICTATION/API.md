@@ -98,6 +98,16 @@ Send an audio chunk for the recording. Chunks are buffered in memory until finis
 - Content-Type: `application/octet-stream`
 - Body: Raw binary audio data (WebM format)
 
+A recording is bounded, and an abandoned one is dropped (audit finding 5). The limits are configuration, not
+arbitrary numbers (`HOST`-style environment overrides are in [OPERATIONS](./OPERATIONS.md#environment-variables)):
+
+| Limit | Default | Behaviour when exceeded |
+|-------|---------|--------------------------|
+| One chunk | 1 MB (`MAX_CHUNK_BYTES`) | `413`, recording keeps working |
+| Whole recording | 64 MB (`MAX_RECORDING_BYTES`) | `413`, recording keeps working |
+| Duration | 2 h (`MAX_RECORDING_MS`) | `413`, recording keeps working |
+| Idle | 15 min without a chunk (`RECORDING_IDLE_MS`) | swept from memory; later calls answer `404` |
+
 **Response (200):**
 
 ```json
@@ -111,7 +121,11 @@ Send an audio chunk for the recording. Chunks are buffered in memory until finis
 | Status | Body | Condition |
 |--------|------|-----------|
 | 400 | `{ "error": "Empty or invalid audio chunk" }` | Non-buffer or empty body |
-| 404 | `{ "error": "Recording session not found" }` | Unknown or already-finished recording ID |
+| 401 | `{ "error": "Authentication required" }` | No session and no valid service token — answered before the body is read |
+| 404 | `{ "error": "Recording session not found" }` | Unknown, already-finished, swept or already-aborted recording ID |
+| 413 | `{ "error": "Audio chunk is too large" }` | One chunk over `MAX_CHUNK_BYTES` |
+| 413 | `{ "error": "Recording is too large" }` | The recording would pass `MAX_RECORDING_BYTES` |
+| 413 | `{ "error": "Recording is too long" }` | The recording has run past `MAX_RECORDING_MS` |
 
 ---
 

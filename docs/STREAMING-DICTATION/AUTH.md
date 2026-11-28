@@ -17,7 +17,7 @@ The streaming dictation app uses session-based authentication with a single user
 
 | Setting | Value |
 |---------|-------|
-| Store | SQLite (connect-sqlite3 compatible via `sessions` table) |
+| Store | SQLite, the `sessions` table of the transcripts database. Sessions survive a service restart; expired rows are swept hourly and checked on every read. |
 | Cookie name | Default (`connect.sid`) |
 | httpOnly | Yes |
 | Secure | Yes (only in `NODE_ENV=production`) |

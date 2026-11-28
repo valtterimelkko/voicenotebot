@@ -1,22 +1,48 @@
 [Unit]
 Description=Streaming Dictation Backend
 After=network.target
+# Crash-loop guard belongs in [Unit] on systemd 255: in [Service] it is ignored with a warning.
+StartLimitIntervalSec=60
+StartLimitBurst=5
 
 [Service]
 Type=simple
-User=root
+# A dedicated service user, not root (audit finding 10): the app needs network access and its own data directory,
+# nothing else. It runs ffmpeg over user-supplied media, so a codec/parser exploit must not land as root. Create it
+# with `useradd --system --no-create-home --shell /usr/sbin/nologin voicenotebot` and chown the data directory and the
+# environment file to it (see docs/STREAMING-DICTATION/OPERATIONS.md, "Service user").
+User=voicenotebot
+Group=voicenotebot
 WorkingDirectory=/root/voicenotebot/streaming-dictation/backend
 ExecStart=/usr/bin/node dist/index.js
+
+# Hardening (finding 10). The application reads its own build tree, writes only its data directory and a private
+# temporary directory, and speaks TCP to its upstreams.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+# Sockets the process may open: IPv4/IPv6 for upstreams and the listener, AF_UNIX for name resolution and the journal.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+# Transcripts, the SQLite database/WAL/SHM, kept failed audio and ffmpeg's temporary files live here.
+ReadWritePaths=/root/voicenotebot/streaming-dictation/backend/data
 # Transcripts are private: files the service creates (SQLite database, WAL, SHM, kept failed audio) are owner-only.
 UMask=0077
+
 # Always revive: a stray signal or crash must not leave the service down.
 Restart=always
 RestartSec=5
-# Guard against tight crash loops.
-StartLimitIntervalSec=60
-StartLimitBurst=5
+
 # Secrets live outside the repository tree (audit finding 11): one careless `git add -f`, archive or backup of an
-# in-repo .env would publish them. The file is owner-only (0600) in a root-only directory.
+# in-repo .env would publish them. The file is owner-only (0600) and owned by the service user. It also carries
+# `HOST=`, the one interface the listener binds (see OPERATIONS.md: Caddy is a container and needs the docker bridge
+# address, so a bare loopback bind would take dictation offline).
 EnvironmentFile=/root/.config/voicenotebot/streaming-dictation.env
 
 [Install]

@@ -1,4 +1,6 @@
-FROM python:3.11-slim
+# Pinned by digest (audit finding 12): a floating tag can pull a rebuilt, unreviewed base image. Update the digest
+# deliberately, with a rebuild and a test run.
+FROM python:3.11-slim@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34
 
 WORKDIR /app
 
@@ -8,9 +10,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     && rm -rf /var/lib/apt/lists/*
 
-# Copy requirements first for better caching
+# Copy requirements first for better caching. requirements.txt is pip-compile output with hashes, and
+# --require-hashes refuses any package that is not exactly the reviewed one.
 COPY webhook/requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir --require-hashes -r requirements.txt
 
 # Copy shared module and webhook service
 COPY shared/ ./shared/
