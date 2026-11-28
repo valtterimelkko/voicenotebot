@@ -16,11 +16,67 @@ function errMessage(err: unknown): string {
 
 interface ActiveRecording {
   chunks: Buffer[];
+  bytes: number;
   startedAt: number;
+  /** Last chunk or start: the idle sweeper measures abandonment from here. */
+  lastActivityAt: number;
   speculative: SpeculativeResult | null;
 }
 
 const activeRecordings = new Map<string, ActiveRecording>();
+
+/** How many recordings are held in memory right now (the sweeper's own view, for tests and health checks). */
+export function activeRecordingCount(): number {
+  return activeRecordings.size;
+}
+
+/**
+ * Drop every recording whose owner has gone quiet for longer than `config.recordingIdleMs`, and return how many.
+ *
+ * A closed browser tab or a phone that went to sleep left its chunks in memory for ever (audit finding 5): the old
+ * code only ever deleted a recording from `/abort` or `/finish`. Recordings are now bounded by an idle age as well as
+ * by bytes and duration.
+ */
+export function sweepIdleRecordings(now: number = Date.now()): number {
+  let swept = 0;
+  for (const [id, recording] of activeRecordings) {
+    if (now - recording.lastActivityAt >= config.recordingIdleMs) {
+      activeRecordings.delete(id);
+      void discardSpeculative(recording);
+      swept += 1;
+      logger.warn({
+        event: 'recording_swept',
+        recordingId: id,
+        idleMs: now - recording.lastActivityAt,
+        bytes: recording.bytes,
+        chunkCount: recording.chunks.length,
+      });
+    }
+  }
+  return swept;
+}
+
+/**
+ * Settle a speculative transcription we are throwing away, so a failing one never becomes an unhandled rejection
+ * (audit finding 6). The promise itself already resolves to a settled result; this is the belt to that brace.
+ */
+async function discardSpeculative(recording: ActiveRecording): Promise<void> {
+  if (!recording.speculative) return;
+  try {
+    await recording.speculative.promise;
+  } catch {
+    // Discarded anyway: the point is that nothing is left to reject into the void.
+  }
+}
+
+/** Begins an idle sweeper and returns a stopper for shutdown/tests. */
+export function scheduleRecordingSweeper(
+  intervalMs: number = Math.max(10_000, Math.floor(config.recordingIdleMs / 3)),
+): () => void {
+  const timer = setInterval(() => sweepIdleRecordings(), intervalMs);
+  timer.unref();
+  return () => clearInterval(timer);
+}
 
 const SPECULATIVE_DELAY_MS = 3_000;
 
@@ -49,10 +105,13 @@ export function recordingsRouter(db: DB, opts: { now?: () => number } = {}): Rou
   });
 
   router.post('/start', (_req: Request, res: Response) => {
+    const startedAt = now();
     const id = uuidv4();
     const recording: ActiveRecording = {
       chunks: [],
-      startedAt: now(),
+      bytes: 0,
+      startedAt,
+      lastActivityAt: startedAt,
       speculative: null,
     };
     activeRecordings.set(id, recording);
@@ -83,13 +142,31 @@ export function recordingsRouter(db: DB, opts: { now?: () => number } = {}): Rou
     if (!Buffer.isBuffer(chunk) || chunk.length === 0) {
       return res.status(400).json({ error: 'Empty or invalid audio chunk' });
     }
+
+    // Resource caps (audit finding 5): one chunk, the whole recording's audio, and its wall-clock span. Each refusal
+    // leaves the recording intact, so a client that reacts can still finish the dictation it already sent.
+    if (chunk.length > config.maxChunkBytes) {
+      return res.status(413).json({ error: 'Audio chunk is too large' });
+    }
+    if (recording.bytes + chunk.length > config.maxRecordingBytes) {
+      return res.status(413).json({ error: 'Recording is too large' });
+    }
+    if (now() - recording.startedAt > config.maxRecordingMs) {
+      return res.status(413).json({ error: 'Recording is too long' });
+    }
+
     recording.chunks.push(chunk);
+    recording.bytes += chunk.length;
+    recording.lastActivityAt = now();
     res.json({ ok: true });
   });
 
   // Throw a recording away without transcribing it (the Wheelhouse's mic when the owner leaves mid-dictation).
   router.post('/:id/abort', (req: Request, res: Response) => {
+    const recording = activeRecordings.get(req.params.id);
     const existed = activeRecordings.delete(req.params.id);
+    // Settle the speculative pass: dropping it unawaited was an unhandled rejection waiting to happen (finding 6).
+    if (recording) void discardSpeculative(recording);
     res.json({ ok: true, existed });
   });
 
@@ -131,11 +208,27 @@ export function recordingsRouter(db: DB, opts: { now?: () => number } = {}): Rou
       let expectedSec = fullSec;
       if (!config.forceAudioNormalise) {
         if (hasSpeculative && recording.speculative) {
-          sttResult = await recording.speculative.promise;
-          expectedSec = fullSec * (recording.speculative.chunkCount / totalChunks);
+          // A failed speculative pass settles to null (finding 6): transcribe afresh rather than treat the absence as
+          // a short decode (which would send the recording through the ffmpeg recovery for no reason).
+          const speculative = await recording.speculative.promise;
+          if (speculative === null) {
+            logger.warn({
+              event: 'speculative_failed_retry',
+              requestId: req.requestId,
+              recordingId: req.params.id,
+            });
+            sttResult = await transcribeWithFallback(recording.chunks, sttVocabulary, sttLanguage);
+          } else {
+            sttResult = speculative;
+            expectedSec = fullSec * (recording.speculative.chunkCount / totalChunks);
+          }
         } else {
+          // Not reusing it: settle the speculative pass rather than leave it dangling on any finish path.
+          void discardSpeculative(recording);
           sttResult = await transcribeWithFallback(recording.chunks, sttVocabulary, sttLanguage);
         }
+      } else {
+        void discardSpeculative(recording);
       }
 
       // The upstream can answer 200 with only the part of the audio it managed to decode (owner, 2026-11-11: a

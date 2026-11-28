@@ -11,6 +11,7 @@ import { transcriptsRouter } from './routes/transcripts';
 import { settingsRouter } from './routes/settings';
 import { recordingsRouter } from './routes/recordings';
 import { healthRouter } from './routes/health';
+import { config } from './config';
 
 export interface CreateAppOptions {
   /** Serve the built frontend (static + SPA fallback). Production only. */
@@ -34,9 +35,9 @@ export function createApp(db: DB, opts: CreateAppOptions = {}): express.Applicat
   app.use(requestId());
   app.use(requestLogger());
 
-  app.use(express.json({ limit: '50mb' }));
-  app.use(express.raw({ type: 'application/octet-stream', limit: '50mb' }));
-  app.use(sessionMiddleware());
+  // The session comes before any body parser: an anonymous request must be answered 401 without the service
+  // allocating and parsing its body first (audit finding 5 — the old stack parsed 50 MB before authorising).
+  app.use(sessionMiddleware(db));
   app.use('/api', (_req, res, next) => {
     res.set('Cache-Control', 'no-store');
     next();
@@ -44,10 +45,15 @@ export function createApp(db: DB, opts: CreateAppOptions = {}): express.Applicat
 
   app.locals.db = db;
 
-  app.use('/auth', authRouter(db));
-  app.use('/api/recordings', requireAuthOrServiceToken, recordingsRouter(db));
-  app.use('/api/transcripts', requireAuth, transcriptsRouter(db));
-  app.use('/api/settings', requireAuth, settingsRouter(db));
+  // Per-route body limits: the API's JSON is a password or a settings row, so a small cap is ample. Audio is the only
+  // large body, it is raw octet-stream, and it is parsed only on the authenticated recording routes.
+  const jsonBody = express.json({ limit: config.jsonBodyLimit });
+  const audioBody = express.raw({ type: 'application/octet-stream', limit: config.maxChunkBytes });
+
+  app.use('/auth', jsonBody, authRouter(db));
+  app.use('/api/recordings', requireAuthOrServiceToken, audioBody, recordingsRouter(db));
+  app.use('/api/transcripts', requireAuth, jsonBody, transcriptsRouter(db));
+  app.use('/api/settings', requireAuth, jsonBody, settingsRouter(db));
   app.use('/', healthRouter(db));
 
   if (opts.serveStatic) {

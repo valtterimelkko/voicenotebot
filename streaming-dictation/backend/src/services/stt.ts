@@ -185,11 +185,22 @@ export async function transcribeWithFallback(
 }
 
 export interface SpeculativeResult {
-  promise: Promise<STTResult>;
+  /**
+   * The speculative transcription. It never rejects: a failed pass settles to `null`, so a caller that starts one
+   * and never awaits it (or discards it on abort) cannot produce an unhandled rejection (audit finding 6).
+   */
+  promise: Promise<STTResult | null>;
   chunkCount: number;
   startedAt: number;
 }
 
+/**
+ * Start a speculative transcription whose promise never rejects.
+ *
+ * This is begun from a timer and awaited only on some paths, so a rejection would land nowhere and Node would treat
+ * it as an unhandled rejection (which can terminate the process). A failure is a settled `null`: `/finish` then takes
+ * the normal path and retries the transcription, which is the behaviour a failed speculative pass should have.
+ */
 export function startSpeculativeTranscription(
   chunks: Buffer[],
   prompt?: string,
@@ -197,8 +208,12 @@ export function startSpeculativeTranscription(
   format: AudioFormat = WEBM_FORMAT,
 ): SpeculativeResult {
   const chunksCopy = chunks.map(c => Buffer.from(c));
+  const promise = transcribeWithFallback(chunksCopy, prompt, language, format).catch((err: unknown) => {
+    console.warn('speculative STT failed; /finish will transcribe again:', err);
+    return null;
+  });
   return {
-    promise: transcribeWithFallback(chunksCopy, prompt, language, format),
+    promise,
     chunkCount: chunks.length,
     startedAt: Date.now(),
   };

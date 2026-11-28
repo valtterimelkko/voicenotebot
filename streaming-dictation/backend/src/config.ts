@@ -46,6 +46,13 @@ export function resolveSessionSecret(env: NodeJS.ProcessEnv = process.env): stri
 
 export const config = {
   port: parseInt(process.env.PORT || '3100', 10),
+  /**
+   * The interface to listen on (audit finding 10). Node's default is every interface, which published the backend
+   * to the world whenever the host firewall was missing. Loopback is the safe default; a reverse proxy that runs in
+   * a container on this host reaches the backend through the docker bridge, so that deployment sets `HOST` explicitly
+   * (documented in OPERATIONS.md).
+   */
+  host: process.env.HOST || '127.0.0.1',
   nodeEnv: process.env.NODE_ENV || 'development',
   sessionSecret: resolveSessionSecret(),
   passwordHash: process.env.PASSWORD_HASH || '',
@@ -62,6 +69,16 @@ export const config = {
   loginWindowMs: parseInt(process.env.LOGIN_WINDOW_MS || String(15 * 60 * 1000), 10),
   databasePath: process.env.DATABASE_PATH || path.join(__dirname, '..', 'data', 'transcripts.db'),
   sessionTtlMs: 7 * 24 * 60 * 60 * 1000,
+  /** JSON bodies the API actually needs (settings, a password): small, and parsed only after the session (finding 5). */
+  jsonBodyLimit: process.env.JSON_BODY_LIMIT || '64kb',
+  /** One audio chunk: the recorder sends a second at a time, so this is a generous backstop, not a target. */
+  maxChunkBytes: parseInt(process.env.MAX_CHUNK_BYTES || String(1024 * 1024), 10),
+  /** One whole recording held in memory (finding 5). ~10 MB is a fifteen-minute dictation. */
+  maxRecordingBytes: parseInt(process.env.MAX_RECORDING_BYTES || String(64 * 1024 * 1024), 10),
+  /** Wall-clock cap for one recording: two hours, well past any dictation the owner makes. */
+  maxRecordingMs: parseInt(process.env.MAX_RECORDING_MS || String(2 * 60 * 60 * 1000), 10),
+  /** How long an abandoned recording (browser closed, phone asleep) may sit in memory before the sweeper drops it. */
+  recordingIdleMs: parseInt(process.env.RECORDING_IDLE_MS || String(15 * 60 * 1000), 10),
   /** Failed dictations keep their audio here for a day (owner, 2026-10-30); empty turns it off. */
   failedAudioDir: process.env.FAILED_AUDIO_DIR ?? path.join(__dirname, '..', 'data', 'failed-audio'),
   /** ffmpeg, used only to re-decode a recording the upstream transcribed only in part. */

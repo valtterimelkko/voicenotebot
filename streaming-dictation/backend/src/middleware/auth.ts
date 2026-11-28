@@ -1,7 +1,9 @@
 import { timingSafeEqual } from 'crypto';
 import { Request, Response, NextFunction } from 'express';
 import session from 'express-session';
+import type { DB } from '../db';
 import { config } from '../config';
+import { SqliteSessionStore } from '../services/session-store';
 
 declare module 'express-session' {
   interface SessionData {
@@ -9,11 +11,18 @@ declare module 'express-session' {
   }
 }
 
-export function sessionMiddleware() {
-  return session({
+/**
+ * Sessions live in the `sessions` table (audit finding 13), which the schema and the docs both already described but no
+ * store read: express-session's in-memory default logged the owner out on every restart. `db` is optional so tests that
+ * only exercise middleware can omit it and take the in-memory default deliberately.
+ */
+export function sessionMiddleware(db?: DB) {
+  const store = db ? new SqliteSessionStore(db) : undefined;
+  const middleware = session({
     secret: config.sessionSecret,
     resave: false,
     saveUninitialized: false,
+    ...(store ? { store } : {}),
     cookie: {
       httpOnly: true,
       secure: config.nodeEnv === 'production',
@@ -21,6 +30,9 @@ export function sessionMiddleware() {
       sameSite: 'lax',
     },
   });
+  // Let the process reach the store for the expiry sweep without threading it through every call site.
+  (middleware as unknown as { store?: SqliteSessionStore }).store = store;
+  return middleware;
 }
 
 export function requireAuth(req: Request, res: Response, next: NextFunction) {
