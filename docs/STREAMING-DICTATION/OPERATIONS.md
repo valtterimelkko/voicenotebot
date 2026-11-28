@@ -24,16 +24,20 @@ That means one service on port `3100` is the operational centre of the app.
 ```bash
 cd /root/voicenotebot/streaming-dictation/backend
 npm install
-cp .env.example .env
+
+# Secrets live outside the repository tree, owner-only, so no git operation can publish them.
+install -d -m 0700 /root/.config/voicenotebot
+install -m 0600 .env.example /root/.config/voicenotebot/streaming-dictation.env
 ```
 
-Generate a password hash:
+The service reads `/root/.config/voicenotebot/streaming-dictation.env` (`EnvironmentFile=` in the unit); the
+repository keeps only `.env.example`. Generate a password hash:
 
 ```bash
 node -e "const bcrypt = require('bcrypt'); bcrypt.hash('your-password', 10).then(h => console.log(h))"
 ```
 
-Put the output into `.env` as `PASSWORD_HASH=...`.
+Put the output into `/root/.config/voicenotebot/streaming-dictation.env` as `PASSWORD_HASH=...`.
 
 Then build the backend:
 
@@ -67,7 +71,7 @@ bash /root/voicenotebot/streaming-dictation/scripts/deploy.sh
 ```
 
 What it does:
-1. checks that backend `.env` exists
+1. checks that the environment file `/root/.config/voicenotebot/streaming-dictation.env` exists
 2. installs backend dependencies
 3. builds backend TypeScript
 4. installs frontend dependencies
@@ -125,7 +129,9 @@ Important points:
 
 ## Environment Variables
 
-All variables are read from `/root/voicenotebot/streaming-dictation/backend/.env`.
+All variables are read from `/root/.config/voicenotebot/streaming-dictation.env` (owner-only, outside the
+repository tree, so a stray `git add` cannot publish the secrets). Copy `streaming-dictation/backend/.env.example`
+there and fill it in; the repository keeps only the example.
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
@@ -323,8 +329,7 @@ streaming-dictation/
 │   ├── src/
 │   ├── tests/
 │   ├── data/
-│   ├── .env
-│   ├── .env.example
+│   ├── .env.example          # template; the live file is /root/.config/voicenotebot/streaming-dictation.env
 │   └── package.json
 ├── frontend/
 │   ├── src/

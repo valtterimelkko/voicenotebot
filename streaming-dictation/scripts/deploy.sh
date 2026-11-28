@@ -6,13 +6,18 @@ SD_DIR="$(dirname "$SCRIPT_DIR")"
 BACKEND_DIR="$SD_DIR/backend"
 FRONTEND_DIR="$SD_DIR/frontend"
 SERVICE_NAME="streaming-dictation"
+# Secrets live outside the repository tree (audit finding 11), owner-only, so no git operation can publish them.
+# Override with ENV_FILE=... for a non-production host.
+ENV_FILE="${ENV_FILE:-/root/.config/voicenotebot/streaming-dictation.env}"
 
 cd "$BACKEND_DIR"
 
-if [ ! -f .env ]; then
-  echo "ERROR: .env file not found at $BACKEND_DIR/.env"
-  echo "Copy from .env.example and fill in values:"
-  echo "  cp .env.example .env"
+if [ ! -f "$ENV_FILE" ]; then
+  echo "ERROR: environment file not found at $ENV_FILE"
+  echo "The service reads its secrets from outside the repository tree. Create it owner-only from the example:"
+  echo "  install -d -m 0700 /root/.config/voicenotebot"
+  echo "  install -m 0600 $BACKEND_DIR/.env.example $ENV_FILE"
+  echo "  \$EDITOR $ENV_FILE   # fill in SESSION_SECRET, PASSWORD_HASH, API keys"
   exit 1
 fi
 
