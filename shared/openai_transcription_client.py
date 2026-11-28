@@ -207,10 +207,11 @@ class OpenAITranscriptionClient:
                     data=data,
                 )
 
+            # OpenAI's response body IS the transcript: log its length, never a preview of it.
             logger.debug(
                 "openai_transcription_response",
                 status_code=response.status_code,
-                content_preview=response.text[:200] if response.text else "(empty)",
+                content_length=len(response.text),
             )
 
             response.raise_for_status()
