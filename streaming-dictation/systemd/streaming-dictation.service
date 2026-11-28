@@ -7,6 +7,8 @@ Type=simple
 User=root
 WorkingDirectory=/root/voicenotebot/streaming-dictation/backend
 ExecStart=/usr/bin/node dist/index.js
+# Transcripts are private: files the service creates (SQLite database, WAL, SHM, kept failed audio) are owner-only.
+UMask=0077
 # Always revive: a stray signal or crash must not leave the service down.
 Restart=always
 RestartSec=5
