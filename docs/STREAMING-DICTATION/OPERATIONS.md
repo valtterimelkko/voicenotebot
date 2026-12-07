@@ -334,7 +334,7 @@ What the backend now does (`/finish`, `src/routes/recordings.ts`):
 
 1. xAI's `duration` is carried through as `STTResult.decodedSec`.
 2. It is compared with the seconds the recording should hold — the server's `/start`→`/finish` clock, scaled to the
-   chunks the transcript was made from (a reused speculative pass covers only the chunks it saw).
+   chunks the transcript was made from (a speculative pass is reused only when it saw every chunk, so this is the full recording).
    `src/services/stt-coverage.ts`: a decode is short when it is more than 10 % (and more than 5 s) below that, so
    the Android app's few seconds of upload at Stop, and short dictations, are never false alarms.
 3. **The retry changes the bytes** (`src/services/audio-normalise.ts`, `src/services/stt-recovery.ts`): a second

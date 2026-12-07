@@ -219,11 +219,15 @@ export function startSpeculativeTranscription(
   };
 }
 
+/**
+ * Reuse a speculative result only when it heard every chunk. Until 2026-12-07 it was also reused when under 30% of
+ * the chunks were new, which silently dropped the end of short dictations (a 3.6 s Wheelhouse command came back as
+ * "So go to the"): the chunks after the speculative pass were never transcribed and the expected duration was
+ * scaled down to match, so nothing flagged the loss.
+ */
 export function shouldUseSpeculative(
   speculative: SpeculativeResult,
   totalChunks: number
 ): boolean {
-  if (totalChunks <= speculative.chunkCount) return true;
-  const newChunksRatio = (totalChunks - speculative.chunkCount) / totalChunks;
-  return newChunksRatio < 0.3;
+  return totalChunks <= speculative.chunkCount;
 }

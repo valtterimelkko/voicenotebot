@@ -121,6 +121,8 @@ Why it exists:
 
 It is best understood as a latency optimisation rather than a separate user-facing feature.
 
+The speculative pass starts 3 s after `/start` with the chunks received so far. `/finish` reuses it **only when no chunk arrived after it**; otherwise it transcribes the whole recording. (Until 2026-12-07 it was also reused when under 30 % of the chunks were new, which silently dropped the end of short dictations — `tests/speculative-tail.test.ts`.)
+
 ## Polling and freshness model
 
 The history UI now uses visibility-aware refresh behaviour.

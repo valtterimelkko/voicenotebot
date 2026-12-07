@@ -286,12 +286,12 @@ describe('speculative transcription contract (unchanged)', () => {
     }
   });
 
-  it('shouldUseSpeculative keeps the reuse-ratio rule', () => {
+  it('shouldUseSpeculative reuses a speculative pass only when it heard every chunk', () => {
     const spec = { promise: Promise.resolve({ text: '', model: '', usedFallback: false }), chunkCount: 10, startedAt: 0 };
     expect(shouldUseSpeculative(spec, 8)).toBe(true);
     expect(shouldUseSpeculative(spec, 10)).toBe(true);
-    expect(shouldUseSpeculative(spec, 11)).toBe(true);   // 1/11 new < 0.3
-    expect(shouldUseSpeculative(spec, 20)).toBe(false);  // 10/20 new >= 0.3
+    expect(shouldUseSpeculative(spec, 11)).toBe(false);  // one chunk it never heard: transcribe the whole recording
+    expect(shouldUseSpeculative(spec, 20)).toBe(false);
   });
 });
 
