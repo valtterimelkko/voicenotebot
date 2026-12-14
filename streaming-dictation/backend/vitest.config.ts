@@ -11,6 +11,9 @@ export default defineConfig({
       NODE_ENV: 'test',
       // Tests that want kept audio point config.failedAudioDir at a temp folder; none writes to data/.
       FAILED_AUDIO_DIR: '',
+      // Bench capture stays off in every suite; its own test points config at temp paths.
+      BENCH_CAPTURE_FILE: '',
+      BENCH_CAPTURE_DIR: '',
     },
     include: ['tests/**/*.test.ts'],
     coverage: {
