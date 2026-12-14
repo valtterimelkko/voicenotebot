@@ -9,6 +9,7 @@ import { warmupConnections } from '../services/connectionPool';
 import { logger } from '../services/logger';
 import { config } from '../config';
 import { keepFailedAudio, pruneFailedAudio, type FailedAudioReason } from '../services/failed-audio';
+import { captureForBench } from '../services/bench-capture';
 
 function errMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -400,6 +401,25 @@ export function recordingsRouter(db: DB, opts: { now?: () => number } = {}): Rou
         reason: failure,
         kept: kept !== null,
         chunkCount: recording.chunks.length,
+      });
+    }
+
+    // Bench capture (owner, 2026-12-14): opt-in, armed by a counter file read at each finish. Keeps a completed
+    // recording too, and never throws: captureForBench swallows and logs any error without audio or text.
+    if (config.benchCaptureFile !== '' && config.benchCaptureDir !== '') {
+      captureForBench({
+        counterFile: config.benchCaptureFile,
+        dir: config.benchCaptureDir,
+        id: req.params.id,
+        createdAt: recording.startedAt,
+        durationMs,
+        chunks: recording.chunks,
+        sttModel,
+        usedFallback: usedFallback === 1,
+        rawText,
+        cleanedText,
+        cleanupModel,
+        status,
       });
     }
     const previewText = cleanedText.slice(0, 200);

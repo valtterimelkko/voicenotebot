@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import { DEFAULT_BENCH_CAPTURE_DIR, DEFAULT_BENCH_CAPTURE_FILE } from './services/bench-capture';
 
 /**
  * Read the local service token, warning when a configured file cannot be read.
@@ -117,6 +118,13 @@ export const config = {
   recordingIdleMs: parseInt(process.env.RECORDING_IDLE_MS || String(15 * 60 * 1000), 10),
   /** Failed dictations keep their audio here for a day (owner, 2026-10-30); empty turns it off. */
   failedAudioDir: process.env.FAILED_AUDIO_DIR ?? path.join(__dirname, '..', 'data', 'failed-audio'),
+  /**
+   * Bench capture for the B6 real-voice benchmark (owner, 2026-12-14): while this counter file says `remaining` > 0,
+   * finished dictations keep their chunks and metadata under `benchCaptureDir`. Both are read at each finish, so
+   * arming and disarming need no restart; empty turns capture off.
+   */
+  benchCaptureFile: process.env.BENCH_CAPTURE_FILE ?? DEFAULT_BENCH_CAPTURE_FILE,
+  benchCaptureDir: process.env.BENCH_CAPTURE_DIR ?? DEFAULT_BENCH_CAPTURE_DIR,
   /** ffmpeg, used only to re-decode a recording the upstream transcribed only in part. */
   ffmpegPath: process.env.FFMPEG_PATH || '/usr/bin/ffmpeg',
   /**

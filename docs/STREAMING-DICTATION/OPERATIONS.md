@@ -243,6 +243,8 @@ there and fill it in; the repository keeps only the example.
 | `LOGIN_WINDOW_MS` | No | `900000` | Login throttle window (15 minutes) |
 | `DATABASE_PATH` | No | `data/transcripts.db` | SQLite file path |
 | `FAILED_AUDIO_DIR` | No | `data/failed-audio` | where failed dictations keep their audio for 24 h (see Retention); empty turns it off |
+| `BENCH_CAPTURE_FILE` | No | `/root/.config/streaming-dictation/bench-capture.json` | the bench-capture counter (`{"remaining": <int>}`); read at each finish, so arming needs no restart; empty turns capture off (see [Bench capture](#bench-capture-b6-real-voice-benchmark)) |
+| `BENCH_CAPTURE_DIR` | No | `/var/lib/stt-bench/real-voice` | where bench capture keeps each armed recording; empty turns capture off |
 | `FFMPEG_PATH` | No | `/usr/bin/ffmpeg` | ffmpeg used only to re-decode a recording the upstream transcribed in part (see Transcription Coverage); the absolute path is the default so the unit's `PATH` does not matter |
 | `FORCE_AUDIO_NORMALISE` | No | off | `1` sends every dictation through the ffmpeg conversion — a laboratory switch for proving that path on a long real recording; leave it unset in production |
 
@@ -308,6 +310,48 @@ dictations are saved in this history like any other. Details: `/root/command-cen
   chunk's size, the sniffed container, and `headerChunks` — which chunks open with a container header; a header
   anywhere but chunk 0 means the chunks arrived out of order). Folder 0700, files 0600, pruned at boot and hourly.
   The log line is `failed_audio_kept`. Successful dictations keep no audio.
+
+### Bench capture (B6 real-voice benchmark)
+
+The owner agreed (14 Dec 2026) that the next ~15 Wheelhouse-app dictations, plus six scripted passages he reads, may
+keep their audio **for the B6 real-voice benchmark only**. Bench capture is off unless armed, and it keeps completed
+dictations too (unlike the failed-audio store):
+
+- The counter file (`BENCH_CAPTURE_FILE`, default `/root/.config/streaming-dictation/bench-capture.json`) holds
+  `{"remaining": <int>}`. While it is above 0, every `/finish` — success or failure — keeps the recording's original
+  chunks and a `meta.json` in `BENCH_CAPTURE_DIR/<created-at>-<id>/`, then drops the count by one. Missing,
+  unreadable, invalid or 0 means capture is off. The file is read at each finish, so arming and disarming need no
+  restart.
+- `meta.json` carries `id`, `created_at` (recording start), `duration_ms`, the chunk list with each chunk's file,
+  size and sniffed container, `stt_model`, `used_fallback`, `raw_text`, `cleaned_text`, `cleanup_model` and
+  `status`. The folder is 0700 and every file 0600. Nothing prunes it: after the benchmark, delete the folder
+  yourself and disarm the counter.
+- A capture error is logged as `bench_capture_failed` without any audio or transcript text and swallowed: it never
+  changes, delays past the file write or fails the owner's dictation. An armed recording that was not kept (write
+  error, unsafe id, or a destination inside a git repository — refused) leaves the count untouched. A folder without
+  `meta.json` is an incomplete capture; ignore it.
+- Log lines: `bench_capture_kept` (info, id, remaining, chunkCount), `bench_capture_refused` (warn, reason
+  `inside-git-repo`/`unsafe-id`/`invalid-created-at`) and `bench_capture_failed` (warn, error). None carries audio or
+  transcript text.
+- **systemd caveat:** the unit runs with `ProtectSystem=strict` and `ReadWritePaths=` limited to `backend/data`, so
+  the default counter and destination above are **not writable** as shipped. Either point both variables inside
+  `backend/data`, or add a drop-in with `ReadWritePaths=/root/.config/streaming-dictation /var/lib/stt-bench` (the
+  counter must be writable or the count never drops and capture keeps every dictation while armed).
+
+Arm for 21 recordings (15 app dictations + 6 scripted passages), then check how many are left:
+
+```bash
+install -d -m 0700 /root/.config/streaming-dictation
+printf '{"remaining": 21}\n' > /root/.config/streaming-dictation/bench-capture.json
+chmod 0600 /root/.config/streaming-dictation/bench-capture.json
+cat /root/.config/streaming-dictation/bench-capture.json   # {"remaining": 21}, dropping by one per finish
+```
+
+Disarm at any point (capture is off from the next finish):
+
+```bash
+printf '{"remaining": 0}\n' > /root/.config/streaming-dictation/bench-capture.json
+```
 
 ## Transcription Coverage (long dictations, 11 Nov 2026)
 
